@@ -5,7 +5,8 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { ClaudeWorker } from './claude.ts';
+import { browserUrl, stopBrowser } from './browser.ts';
+import { browserConfig, ClaudeWorker, writerConfig } from './claude.ts';
 import { GeminiLive, MODEL } from './gemini.ts';
 
 if (Number(process.versions.node.split('.')[0]) < 22) {
@@ -22,6 +23,7 @@ const PORT = Number(process.env.PORT) || 3210;
 // The folder Claude reads and writes in. Defaults to ./workspace so a first try can't touch real work.
 const WORKSPACE = path.resolve(process.env.WORKSPACE_DIR || path.join(import.meta.dirname, '..', 'workspace'));
 mkdirSync(WORKSPACE, { recursive: true });
+const BROWSER_PORT = PORT + 1; // local control port for the Chrome window
 const ORIGINS = [`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`];
 
 // Tags on binary messages from the browser
@@ -42,14 +44,28 @@ const wss = new WebSocketServer({
 wss.on('connection', (ws: WebSocket) => {
   const send = (msg: object) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
   let gemini: GeminiLive | undefined;
-  const claude = new ClaudeWorker(WORKSPACE, (kind, text) => send({ type: 'claude', kind, text }));
+  // 'files' and 'browser' say which panel line the page should draw.
+  const writer = new ClaudeWorker(writerConfig(WORKSPACE), (kind, text) => send({ type: 'claude', agent: 'files', kind, text }));
+  const browser = new ClaudeWorker(
+    browserConfig(WORKSPACE, () => browserUrl(BROWSER_PORT)),
+    (kind, text) => send({ type: 'claude', agent: 'browser', kind, text }),
+  );
 
   const toolCall = async (name: string, args: Record<string, unknown>) => {
-    if (name === 'stop_claude') return { output: claude.cancel() ? 'Stopped.' : 'Claude was not working on anything.' };
-    if (name !== 'write_with_claude') return { error: `Unknown tool: ${name}` };
+    if (name === 'set_mode') {
+      if (!['talk', 'agent', 'chrome'].includes(args.mode as string)) return { error: 'Unknown mode.' };
+      send({ type: 'mode', mode: args.mode });
+      return { output: `Now in ${args.mode} mode.` };
+    }
+    if (name === 'stop_claude') {
+      const stopped = [writer.cancel(), browser.cancel()].some(Boolean);
+      return { output: stopped ? 'Stopped.' : 'Claude was not working on anything.' };
+    }
+    const worker = name === 'write_with_claude' ? writer : name === 'use_browser' ? browser : undefined;
+    if (!worker) return { error: `Unknown tool: ${name}` };
     if (typeof args.task !== 'string' || !args.task.trim()) return { error: 'No task was given.' };
-    if (claude.busy) return { error: 'Claude is still working on the previous task. Wait for it, or stop it first.' };
-    return { output: await claude.run(args.task) };
+    if (worker.busy) return { error: 'Claude is still working on the previous task. Wait for it, or stop it first.' };
+    return { output: await worker.run(args.task) };
   };
 
   ws.on('message', (data: Buffer, isBinary: boolean) => {
@@ -77,7 +93,8 @@ wss.on('connection', (ws: WebSocket) => {
 
   ws.on('close', () => {
     gemini?.stop();
-    claude.cancel();
+    writer.cancel();
+    browser.cancel();
   });
 });
 
@@ -89,3 +106,11 @@ server.listen(PORT, '127.0.0.1', () => {
     console.warn('WARNING: ANTHROPIC_API_KEY is set in your environment. Claude Code would bill the API instead of your subscription. Unset it and restart.');
   }
 });
+
+// Close the Chrome window's control server along with this one.
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => {
+    stopBrowser();
+    process.exit(0);
+  });
+}

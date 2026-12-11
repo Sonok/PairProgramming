@@ -75,6 +75,7 @@ function stop() {
   $('mic').dataset.on = 'false';
   $('level').style.width = '0';
   setStatus('idle');
+  setMode('talk');
 }
 
 function fail(err) {
@@ -170,7 +171,9 @@ function onServerMessage(e) {
   } else if (msg.type === 'turnComplete') {
     bubble = null;
   } else if (msg.type === 'claude') {
-    addClaude(msg.kind, msg.text);
+    addClaude(msg.agent, msg.kind, msg.text);
+  } else if (msg.type === 'mode') {
+    setMode(msg.mode);
   } else if (msg.type === 'workspace') {
     $('workspace').textContent = `in ${msg.path}`;
   }
@@ -179,6 +182,11 @@ function onServerMessage(e) {
 function setStatus(state) {
   $('status').dataset.state = state;
   $('status').textContent = STATUS_TEXT[state];
+}
+
+function setMode(mode) {
+  $('mode').dataset.mode = mode;
+  $('mode').textContent = { talk: 'Talk mode', agent: 'Agent mode', chrome: 'Chrome mode' }[mode];
 }
 
 function showDetail(text) {
@@ -211,12 +219,12 @@ function addTranscript(role, text) {
 }
 
 // One line per thing Claude does: the task, each file it touches, and the outcome.
-function addClaude(kind, text) {
+function addClaude(agent, kind, text) {
   const box = $('claude');
   box.querySelector('.empty')?.remove();
   const line = document.createElement('p');
   line.className = kind;
-  const label = { start: 'Task', step: '', done: 'Done', error: 'Failed' }[kind];
+  const label = { start: agent === 'browser' ? 'Browser task' : 'Writing task', step: '', done: 'Done', error: 'Failed' }[kind];
   if (label) {
     const who = document.createElement('span');
     who.className = 'who';

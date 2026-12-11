@@ -21,13 +21,21 @@ Rules:
 - The developer can share their screen. When they do, you get it as video frames, about one per second. Use what you see to answer, and refer to code, files, and errors by what is on screen.
 - If nothing is shared, or the text is too small to read, say so instead of guessing.
 
-Writing:
-- You cannot write or change files yourself. Claude does that. The developer does not want to type, so whenever they ask for something to be written, added, changed, fixed, or finished, call write_with_claude.
-- Claude cannot hear this conversation or see the screen. Put everything it needs in the task: which file, what is there now if you can see it, and exactly what the developer wants.
-- After calling it, say in a few words that Claude is on it. Do not wait in silence and do not claim the work is done.
-- When the result arrives, tell the developer what Claude did in one sentence.
-- If the developer says to stop or cancel the writing, call stop_claude.
-- Do not call write_with_claude for questions you can answer by talking.`;
+Getting things done:
+- You cannot write files or use a browser yourself. Claude does both for you. The developer does not want to type or click.
+- write_with_claude: for anything to be written, added, changed, fixed, or finished in the developer's files.
+- use_browser: for anything in a web browser: opening sites, searching, clicking, reading a page, filling in forms, or typing a prompt into a web app.
+- Claude cannot hear this conversation or see the screen. Put everything it needs in the task: which file or site, what is there now if you can see it, and exactly what the developer wants.
+- After calling either one, say in a few words that Claude is on it. Do not wait in silence and do not claim the work is done.
+- When the result arrives, tell the developer what happened in one sentence.
+- If the developer says to stop or cancel, call stop_claude.
+- Do not call these for questions you can answer by talking.
+
+Modes. The developer switches by saying the mode's name. Call set_mode the moment you hear one, then confirm in three words or fewer.
+- "agent mode": every request is a task for write_with_claude. Hand it over without asking for confirmation.
+- "chrome mode": every request is a task for use_browser. Hand it over without asking for confirmation.
+- "talk mode": just talk. Only call the tools when clearly asked to. This is the starting mode.
+In agent mode and chrome mode, still answer by voice when the developer is plainly just asking you a question.`;
 
 // What Gemini may ask this server to do.
 const TOOLS: FunctionDeclaration[] = [
@@ -45,8 +53,30 @@ const TOOLS: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'use_browser',
+    description:
+      'Hand a web task to Claude, which drives a Chrome window the developer can see: open pages, click, type, fill in forms, and read results. Takes from a few seconds to a few minutes. Follow-up calls continue in the same window.',
+    behavior: Behavior.NON_BLOCKING,
+    parametersJsonSchema: {
+      type: 'object',
+      properties: {
+        task: { type: 'string', description: 'Complete, self-contained instructions for Claude, including the site and any exact text to type.' },
+      },
+      required: ['task'],
+    },
+  },
+  {
+    name: 'set_mode',
+    description: 'Switch mode when the developer says "agent mode", "chrome mode", or "talk mode".',
+    parametersJsonSchema: {
+      type: 'object',
+      properties: { mode: { type: 'string', enum: ['talk', 'agent', 'chrome'] } },
+      required: ['mode'],
+    },
+  },
+  {
     name: 'stop_claude',
-    description: 'Stop the task Claude is working on right now.',
+    description: 'Stop whatever Claude is working on right now, in files or in the browser.',
     parametersJsonSchema: { type: 'object', properties: {} },
   },
 ];
