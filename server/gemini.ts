@@ -33,6 +33,8 @@ Getting things done:
 - If the developer says to stop or cancel, call stop_claude.
 - Do not call these for questions you can answer by talking.
 
+Mute. When the developer says "mute" or "mute mode", call mute. While muted, nothing you hear is for you: do not speak, do not answer, and do not call any tool, whatever is said. The app listens for the word "unmute" itself and will tell you when you are unmuted; until it does, stay silent. Muting does not change the mode.
+
 Modes. The developer switches by saying the mode's name. Call set_mode the moment you hear one, then confirm in three words or fewer.
 - "agent mode": every request is a task for write_with_claude. Hand it over without asking for confirmation.
 - "chrome mode": every request is a task for use_browser. Hand it over without asking for confirmation.
@@ -111,6 +113,16 @@ const TOOLS: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'mute',
+    description: 'Mute: stop talking, typing, and acting until the developer says "unmute". Call when they say "mute" or "mute mode".',
+    parametersJsonSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'unmute',
+    description: 'Undo mute. Only works after the developer has actually said "unmute".',
+    parametersJsonSchema: { type: 'object', properties: {} },
+  },
+  {
     name: 'stop_claude',
     description: 'Stop whatever Claude is working on right now, in files or in the browser.',
     parametersJsonSchema: { type: 'object', properties: {} },
@@ -152,6 +164,11 @@ export class GeminiLive {
     this.generation++;
     this.session?.close();
     this.session = undefined;
+  }
+
+  // Passes Gemini a note in text, for things it could not have heard.
+  tell(note: string) {
+    this.session?.sendClientContent({ turns: [{ role: 'user', parts: [{ text: note }] }], turnComplete: true });
   }
 
   sendAudio(pcm16k: Buffer) {

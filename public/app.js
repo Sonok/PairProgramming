@@ -19,8 +19,16 @@ let bubble = null; // transcript paragraph currently being filled
 let screenStream, screenVideo; // screenVideo is only used where frames can't be read directly
 let frameBusy = false;
 let lastFrame = 0;
+let muted = false; // nothing is spoken, typed, or done while this is on
+let micOff = false; // muted with the button: the mic is not sent at all
 
 $('toggle').onclick = () => (running ? stop() : start().catch(fail));
+$('mute').onclick = () => {
+  // The button is the full mute: the mic stops leaving the browser. Saying "mute"
+  // keeps the mic on so that "unmute" can be heard.
+  micOff = !muted;
+  ws?.send(JSON.stringify({ type: 'mute', muted: !muted }));
+};
 $('share').onclick = () => (screenStream ? stopShare() : startShare().catch(shareFailed));
 
 async function start() {
@@ -35,6 +43,7 @@ async function start() {
   });
   $('mic').dataset.on = 'true';
   $('share').disabled = false;
+  $('mute').disabled = false;
 
   // Playback runs at 24 kHz, the rate of Gemini's audio.
   playCtx = new AudioContext({ sampleRate: 24000 });
@@ -54,7 +63,7 @@ async function start() {
   const capture = new AudioWorkletNode(captureCtx, 'pcm-capture');
   capture.port.onmessage = (e) => {
     showLevel(new Int16Array(e.data));
-    sendBinary(TAG_AUDIO, e.data);
+    if (!micOff) sendBinary(TAG_AUDIO, e.data);
     // Fallback screen capture is driven from here, not a timer: browsers slow
     // timers down in background tabs, and this page is usually in the background.
     if (screenVideo?.videoWidth) sendFrame(screenVideo, screenVideo.videoWidth, screenVideo.videoHeight);
@@ -65,7 +74,9 @@ async function start() {
 function stop() {
   running = false;
   stopShare();
+  setMuted(false);
   $('share').disabled = true;
+  $('mute').disabled = true;
   ws?.close();
   micStream?.getTracks().forEach((t) => t.stop());
   captureCtx?.close();
@@ -172,6 +183,8 @@ function onServerMessage(e) {
     bubble = null;
   } else if (msg.type === 'claude') {
     addClaude(msg.agent, msg.kind, msg.text);
+  } else if (msg.type === 'muted') {
+    setMuted(msg.muted);
   } else if (msg.type === 'mode') {
     setMode(msg.mode);
   } else if (msg.type === 'workspace') {
@@ -184,9 +197,20 @@ function setStatus(state) {
   $('status').textContent = STATUS_TEXT[state];
 }
 
+function setMuted(value) {
+  muted = value;
+  if (!muted) micOff = false;
+  if (muted) playback?.port.postMessage('clear'); // cut off anything being said
+  $('mute').textContent = muted ? 'Unmute' : 'Mute';
+  $('mute').className = muted ? 'stop' : 'secondary';
+  $('mode').dataset.muted = muted;
+  setMode($('mode').dataset.mode);
+}
+
 function setMode(mode) {
   $('mode').dataset.mode = mode;
-  $('mode').textContent = { talk: 'Talk mode', agent: 'Agent mode', chrome: 'Chrome mode', typing: 'Typing mode' }[mode];
+  const name = { talk: 'Talk mode', agent: 'Agent mode', chrome: 'Chrome mode', typing: 'Typing mode' }[mode];
+  $('mode').textContent = muted ? `Muted (${name.toLowerCase()})` : name;
 }
 
 function showDetail(text) {

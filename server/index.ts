@@ -45,6 +45,16 @@ wss.on('connection', (ws: WebSocket) => {
   let gemini: GeminiLive | undefined;
   let lastFrame: { jpeg: Buffer; at: number } | undefined; // latest look at the shared screen
   let mode = 'talk';
+  // Muted: Gemini's voice is dropped, nothing is typed, and no tool runs except unmute.
+  // Muting by voice keeps the mic open so "unmute" can be heard; the page's Mute button
+  // also stops the mic in the browser, and then only the button can unmute.
+  let muted = false;
+  let heardWhileMuted = ''; // the developer's words since muting, watched for "unmute"
+  const setMuted = (value: boolean) => {
+    muted = value;
+    heardWhileMuted = '';
+    send({ type: 'muted', muted });
+  };
   const dictation = new Dictation((kind, text) => send({ type: 'claude', agent: 'typing', kind, text }));
   // 'files' and 'browser' say which panel line the page should draw.
   const writer = new ClaudeWorker(writerConfig(currentFolder()), (kind, text) => send({ type: 'claude', agent: 'files', kind, text }));
@@ -75,6 +85,15 @@ wss.on('connection', (ws: WebSocket) => {
   };
 
   const runTool = async (name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    // Unmuting is decided from the developer's own words (see the transcript handler), never
+    // on Gemini's say-so: while muted it must not be able to let itself back in.
+    if (name === 'unmute') return { output: muted ? 'Ignored: the developer has not said unmute.' : `Unmuted. Still in ${mode} mode.` };
+    if (muted) return { output: 'Ignored: muted. Say nothing until the developer says unmute.' };
+    if (name === 'mute') {
+      if (mode === 'typing') await dictation.pause();
+      setMuted(true);
+      return { output: 'Muted. Say nothing and do nothing until the developer says unmute.' };
+    }
     if (name === 'set_mode') {
       if (!['talk', 'agent', 'chrome', 'typing'].includes(args.mode as string)) return { error: 'Unknown mode.' };
       if (mode === 'typing') await dictation.leave();
@@ -115,22 +134,37 @@ wss.on('connection', (ws: WebSocket) => {
   ws.on('message', (data: Buffer, isBinary: boolean) => {
     if (isBinary) {
       if (data[0] === TAG_AUDIO) gemini?.sendAudio(data.subarray(1));
-      else if (data[0] === TAG_VIDEO) {
+      else if (data[0] === TAG_VIDEO && !muted) {
         gemini?.sendVideo(data.subarray(1));
         lastFrame = { jpeg: Buffer.from(data.subarray(1)), at: Date.now() };
       }
       return;
     }
     const msg = JSON.parse(data.toString());
+    if (msg.type === 'mute') {
+      // The page's Mute button. Gemini could not hear this, so it is told.
+      const wasMuted = muted;
+      setMuted(!!msg.muted);
+      if (wasMuted && !muted) gemini?.tell('(Note from the app: the developer clicked Unmute. You are no longer muted. Say "I\'m back".)');
+      return;
+    }
     if (msg.type === 'start' && !gemini) {
       const apiKey = process.env.GEMINI_API_KEY;
       if (!apiKey) return send({ type: 'status', state: 'closed', detail: 'GEMINI_API_KEY is missing. Add it to .env and restart.' });
       gemini = new GeminiLive(apiKey, {
         status: (state, detail) => send({ type: 'status', state, detail }),
         // In typing mode Gemini stays quiet, and your words are typed as you say them.
-        audio: (pcm) => mode !== 'typing' && ws.readyState === ws.OPEN && ws.send(pcm),
+        audio: (pcm) => mode !== 'typing' && !muted && ws.readyState === ws.OPEN && ws.send(pcm),
         interrupted: () => send({ type: 'interrupted' }),
         transcript: (role, text) => {
+          if (muted) {
+            if (role !== 'user') return;
+            heardWhileMuted = (heardWhileMuted + text).slice(-200);
+            if (!/\bun[\s-]?mute/i.test(heardWhileMuted)) return;
+            setMuted(false);
+            gemini?.tell('(Note from the app: the developer said unmute. You are no longer muted. Say "I\'m back".)');
+            return;
+          }
           send({ type: 'transcript', role, text });
           if (mode === 'typing' && role === 'user') dictation.hear(text);
         },

@@ -90,6 +90,21 @@ Typing mode needs two things:
 
 Sharing your screen is optional here; it only helps "clean it up".
 
+### Mute
+
+Mute pauses everything without ending the session: Gemini stops talking, nothing
+is typed, no tasks are started, and screen frames stop being sent. The mode you
+were in is kept for when you unmute.
+
+- **By voice:** say "mute", and later "unmute". The microphone stays on while
+  muted this way, because that is the only way "unmute" can be heard. Audio still
+  goes to Gemini; it is told to ignore it, and the server refuses to act on it.
+- **By button:** click **Mute** on the page. This also stops the microphone from
+  leaving your browser, so nothing is heard at all. Click **Unmute** to come
+  back; saying "unmute" can't work here.
+
+Clicking **Unmute** also ends a mute that was started by voice.
+
 In every mode:
 
 - Gemini keeps talking with you while Claude works, then tells you the outcome.
