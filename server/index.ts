@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { applicantFile, applicationTask } from './apply.ts';
 import { browserUrl, stopBrowser } from './browser.ts';
 import { browserConfig, ClaudeWorker, typistConfig, writerConfig } from './claude.ts';
 import { Dictation } from './dictation.ts';
@@ -135,6 +136,12 @@ wss.on('connection', (ws: WebSocket) => {
       for (const note of removed) send({ type: 'claude', agent: 'memory', kind: 'step', text: `Forgot — ${note}` });
       return { output: removed.length ? `Removed ${removed.length} note(s).` : 'No note mentions that.' };
     }
+    if (name === 'fill_application') {
+      if (browser.busy) return { error: 'Claude is still working in the browser. Wait for it, or stop it first.' };
+      const site = typeof args.site === 'string' && args.site.trim() ? args.site.trim() : undefined;
+      const extra = typeof args.notes === 'string' && args.notes.trim() ? args.notes.trim() : undefined;
+      return { output: await browser.run(applicationTask(site, extra), undefined, `Fill out the job application${site ? ` at ${site}` : ' that is open'}`) };
+    }
     const worker = name === 'write_with_claude' ? writer : name === 'use_browser' ? browser : undefined;
     if (!worker) return { error: `Unknown tool: ${name}` };
     if (typeof args.task !== 'string' || !args.task.trim()) return { error: 'No task was given.' };
@@ -200,6 +207,7 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log(`Voice pair programmer: http://localhost:${PORT}  (model: ${MODEL})`);
   console.log(`Claude writes in: ${currentFolder()}`);
   console.log(`Memory file: ${memoryFile()}`);
+  console.log(`Applicant details: ${applicantFile()}`);
   if (!process.env.GEMINI_API_KEY) console.warn('WARNING: GEMINI_API_KEY is not set. Copy .env.example to .env and add your key.');
   if (process.env.ANTHROPIC_API_KEY) {
     console.warn('WARNING: ANTHROPIC_API_KEY is set in your environment. Claude Code would bill the API instead of your subscription. Unset it and restart.');

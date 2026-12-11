@@ -5,3 +5,6 @@ workspace
 .playwright-mcp
 .server.log
 memory.md
+applicant.md
+uploads
+*.pdf

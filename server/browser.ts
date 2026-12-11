@@ -2,7 +2,11 @@
 // between tasks, with its own profile folder so logins there are remembered.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { connect } from 'node:net';
+import { mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { UPLOADS } from './apply.ts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const CLI = path.join(ROOT, 'node_modules', '@playwright', 'mcp', 'cli.js');
@@ -11,15 +15,30 @@ const PROFILE = path.join(ROOT, '.browser-profile');
 let server: ChildProcess | undefined;
 let ready: Promise<string> | undefined;
 
+// The control server closes Chrome when its last client leaves, and every task is its
+// own client. This one connects first and stays, so the window and its tabs (the page
+// you opened, a half-filled form) are still there for the next task.
+async function holdOpen(url: string) {
+  const keeper = new Client({ name: 'voice-pair-programmer', version: '1.0.0' });
+  await keeper.connect(new StreamableHTTPClientTransport(new URL(url)));
+  await keeper.callTool({ name: 'browser_tabs', arguments: { action: 'list' } }); // opens the window
+}
+
 // Starts the browser control server if needed and resolves with its address.
 export function browserUrl(port: number): Promise<string> {
   if (ready && server?.exitCode === null) return ready;
+  // It may only attach files from its own folder, so it runs in uploads/: a web page
+  // cannot talk it into uploading anything else from this machine.
+  mkdirSync(UPLOADS, { recursive: true });
   const child = (server = spawn(
     process.execPath,
-    [CLI, '--port', String(port), '--host', '127.0.0.1', '--browser', 'chrome', '--user-data-dir', PROFILE, '--shared-browser-context'],
-    { stdio: 'ignore' },
+    [
+      CLI, '--port', String(port), '--host', '127.0.0.1', '--browser', 'chrome', '--user-data-dir', PROFILE, '--shared-browser-context',
+      '--ignore-roots', '--output-dir', path.join(ROOT, '.playwright-mcp'),
+    ],
+    { stdio: 'ignore', cwd: UPLOADS },
   ));
-  ready = new Promise<string>((resolve, reject) => {
+  const listening = new Promise<string>((resolve, reject) => {
     child.once('exit', (code) => reject(new Error(`The browser control server stopped (code ${code}).`)));
     child.once('error', reject);
     const deadline = Date.now() + 15_000;
@@ -35,6 +54,10 @@ export function browserUrl(port: number): Promise<string> {
       });
     };
     probe();
+  });
+  ready = listening.then(async (url) => {
+    await holdOpen(url);
+    return url;
   });
   return ready;
 }
