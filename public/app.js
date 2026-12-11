@@ -186,7 +186,7 @@ function setStatus(state) {
 
 function setMode(mode) {
   $('mode').dataset.mode = mode;
-  $('mode').textContent = { talk: 'Talk mode', agent: 'Agent mode', chrome: 'Chrome mode' }[mode];
+  $('mode').textContent = { talk: 'Talk mode', agent: 'Agent mode', chrome: 'Chrome mode', code: 'Code mode' }[mode];
 }
 
 function showDetail(text) {
@@ -224,7 +224,7 @@ function addClaude(agent, kind, text) {
   box.querySelector('.empty')?.remove();
   const line = document.createElement('p');
   line.className = kind;
-  const label = { start: agent === 'browser' ? 'Browser task' : 'Writing task', step: '', done: 'Done', error: 'Failed' }[kind];
+  const label = { start: { browser: 'Browser task', typing: 'Typing' }[agent] ?? 'Writing task', step: '', done: 'Done', error: 'Failed' }[kind];
   if (label) {
     const who = document.createElement('span');
     who.className = 'who';

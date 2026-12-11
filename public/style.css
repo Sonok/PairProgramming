@@ -42,7 +42,7 @@ h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: 
   color: var(--muted);
 }
 .pills { display: flex; gap: 8px; }
-.pill[data-mode="agent"], .pill[data-mode="chrome"] { color: var(--bg); background: var(--accent); border-color: var(--accent); }
+.pill[data-mode="agent"], .pill[data-mode="chrome"], .pill[data-mode="code"] { color: var(--bg); background: var(--accent); border-color: var(--accent); }
 .pill[data-state="connected"] { color: var(--accent); border-color: var(--accent); }
 .pill[data-state="connecting"], .pill[data-state="reconnecting"] { color: var(--warn); border-color: var(--warn); }
 .pill[data-state="closed"] { color: var(--bad); border-color: var(--bad); }
@@ -97,7 +97,7 @@ button:disabled { opacity: 0.45; cursor: default; }
   max-height: 220px;
   overflow-y: auto;
 }
-.log p { margin: 0 0 6px; overflow-wrap: anywhere; }
+.log p { margin: 0 0 6px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .log .empty { color: var(--muted); }
 .log .who { font-size: 12px; font-weight: 600; color: var(--muted); margin-right: 8px; }
 .log .step { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; padding-left: 12px; }

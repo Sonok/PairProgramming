@@ -1,13 +1,14 @@
 // Local server: serves the page and relays between the browser and Gemini Live.
 // All API keys stay in this process. The browser never sees them.
-import { mkdirSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { browserUrl, stopBrowser } from './browser.ts';
-import { browserConfig, ClaudeWorker, writerConfig } from './claude.ts';
+import { browserConfig, ClaudeWorker, typistConfig, writerConfig } from './claude.ts';
 import { GeminiLive, MODEL } from './gemini.ts';
+import { typeAtCursor } from './typing.ts';
+import { chooseFolder, currentFolder } from './workspace.ts';
 
 if (Number(process.versions.node.split('.')[0]) < 22) {
   console.error(`Node 22 or newer is required (you have ${process.versions.node}). Run "nvm use" in this folder.`);
@@ -20,15 +21,13 @@ try {
 }
 
 const PORT = Number(process.env.PORT) || 3210;
-// The folder Claude reads and writes in. Defaults to ./workspace so a first try can't touch real work.
-const WORKSPACE = path.resolve(process.env.WORKSPACE_DIR || path.join(import.meta.dirname, '..', 'workspace'));
-mkdirSync(WORKSPACE, { recursive: true });
 const BROWSER_PORT = PORT + 1; // local control port for the Chrome window
 const ORIGINS = [`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`];
 
 // Tags on binary messages from the browser
 const TAG_AUDIO = 1; // 16 kHz PCM from the mic
 const TAG_VIDEO = 2; // one JPEG frame of the shared screen
+const FRAME_FRESH_MS = 5000; // a shared-screen frame older than this is not shown to the typist
 
 const app = express();
 app.use(express.static(path.join(import.meta.dirname, '..', 'public')));
@@ -44,22 +43,47 @@ const wss = new WebSocketServer({
 wss.on('connection', (ws: WebSocket) => {
   const send = (msg: object) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
   let gemini: GeminiLive | undefined;
+  let lastFrame: { jpeg: Buffer; at: number } | undefined; // latest look at the shared screen
   // 'files' and 'browser' say which panel line the page should draw.
-  const writer = new ClaudeWorker(writerConfig(WORKSPACE), (kind, text) => send({ type: 'claude', agent: 'files', kind, text }));
+  const writer = new ClaudeWorker(writerConfig(currentFolder()), (kind, text) => send({ type: 'claude', agent: 'files', kind, text }));
   const browser = new ClaudeWorker(
-    browserConfig(WORKSPACE, () => browserUrl(BROWSER_PORT)),
+    browserConfig(currentFolder(), () => browserUrl(BROWSER_PORT)),
     (kind, text) => send({ type: 'claude', agent: 'browser', kind, text }),
   );
 
+  const typist = new ClaudeWorker(typistConfig(currentFolder()), (kind, text) => send({ type: 'claude', agent: 'typing', kind, text }));
+
+  // Code mode: Claude writes the text, looking at the screen if it is shared, and it is pasted at the cursor.
+  const typeForMe = async (request: string) => {
+    const frame = lastFrame && Date.now() - lastFrame.at < FRAME_FRESH_MS ? lastFrame.jpeg : undefined;
+    const reply = await typist.run(request, frame);
+    const text = reply.replace(/^```[^\n]*\n([\s\S]*?)\n?```\s*$/, '$1'); // in case it fenced the code anyway
+    const app = await typeAtCursor(text);
+    return `Typed ${text.split('\n').length} lines into ${app}.${frame ? '' : ' The screen was not shared, so it was written without seeing the file.'}`;
+  };
+
   const toolCall = async (name: string, args: Record<string, unknown>) => {
     if (name === 'set_mode') {
-      if (!['talk', 'agent', 'chrome'].includes(args.mode as string)) return { error: 'Unknown mode.' };
+      if (!['talk', 'agent', 'chrome', 'code'].includes(args.mode as string)) return { error: 'Unknown mode.' };
       send({ type: 'mode', mode: args.mode });
       return { output: `Now in ${args.mode} mode.` };
     }
+    if (name === 'set_folder') {
+      if (typeof args.folder !== 'string' || !args.folder.trim()) return { error: 'No folder was given.' };
+      if (writer.busy) return { error: 'Claude is in the middle of a writing task. Wait for it, or stop it first.' };
+      const folder = chooseFolder(args.folder); // throws with a reason Gemini can read out
+      writer.setFolder(folder);
+      send({ type: 'workspace', path: folder });
+      return { output: `Claude now writes in ${folder}.` };
+    }
     if (name === 'stop_claude') {
-      const stopped = [writer.cancel(), browser.cancel()].some(Boolean);
+      const stopped = [writer.cancel(), browser.cancel(), typist.cancel()].some(Boolean);
       return { output: stopped ? 'Stopped.' : 'Claude was not working on anything.' };
+    }
+    if (name === 'type_at_cursor') {
+      if (typeof args.request !== 'string' || !args.request.trim()) return { error: 'No request was given.' };
+      if (typist.busy) return { error: 'Claude is still typing the previous request.' };
+      return { output: await typeForMe(args.request) };
     }
     const worker = name === 'write_with_claude' ? writer : name === 'use_browser' ? browser : undefined;
     if (!worker) return { error: `Unknown tool: ${name}` };
@@ -71,7 +95,10 @@ wss.on('connection', (ws: WebSocket) => {
   ws.on('message', (data: Buffer, isBinary: boolean) => {
     if (isBinary) {
       if (data[0] === TAG_AUDIO) gemini?.sendAudio(data.subarray(1));
-      else if (data[0] === TAG_VIDEO) gemini?.sendVideo(data.subarray(1));
+      else if (data[0] === TAG_VIDEO) {
+        gemini?.sendVideo(data.subarray(1));
+        lastFrame = { jpeg: Buffer.from(data.subarray(1)), at: Date.now() };
+      }
       return;
     }
     const msg = JSON.parse(data.toString());
@@ -86,7 +113,7 @@ wss.on('connection', (ws: WebSocket) => {
         turnComplete: () => send({ type: 'turnComplete' }),
         toolCall,
       });
-      send({ type: 'workspace', path: WORKSPACE });
+      send({ type: 'workspace', path: currentFolder() });
       gemini.start();
     }
   });
@@ -95,12 +122,13 @@ wss.on('connection', (ws: WebSocket) => {
     gemini?.stop();
     writer.cancel();
     browser.cancel();
+    typist.cancel();
   });
 });
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`Voice pair programmer: http://localhost:${PORT}  (model: ${MODEL})`);
-  console.log(`Claude writes in: ${WORKSPACE}`);
+  console.log(`Claude writes in: ${currentFolder()}`);
   if (!process.env.GEMINI_API_KEY) console.warn('WARNING: GEMINI_API_KEY is not set. Copy .env.example to .env and add your key.');
   if (process.env.ANTHROPIC_API_KEY) {
     console.warn('WARNING: ANTHROPIC_API_KEY is set in your environment. Claude Code would bill the API instead of your subscription. Unset it and restart.');

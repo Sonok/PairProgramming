@@ -22,20 +22,23 @@ Rules:
 - If nothing is shared, or the text is too small to read, say so instead of guessing.
 
 Getting things done:
-- You cannot write files or use a browser yourself. Claude does both for you. The developer does not want to type or click.
+- You cannot write files, type, or use a browser yourself. Claude does these for you. The developer does not want to type or click.
 - write_with_claude: for anything to be written, added, changed, fixed, or finished in the developer's files.
+- type_at_cursor: for text or code the developer wants typed right where their cursor is, in the editor or app they are using. Claude sees their screen if it is shared. Say what to write; do not write the code yourself.
 - use_browser: for anything in a web browser: opening sites, searching, clicking, reading a page, filling in forms, or typing a prompt into a web app.
 - Claude cannot hear this conversation or see the screen. Put everything it needs in the task: which file or site, what is there now if you can see it, and exactly what the developer wants.
-- After calling either one, say in a few words that Claude is on it. Do not wait in silence and do not claim the work is done.
+- After calling one of these, say in a few words that Claude is on it. Do not wait in silence and do not claim the work is done.
 - When the result arrives, tell the developer what happened in one sentence.
+- write_with_claude works inside one folder. When the developer says where to work ("work on my desktop", "use the notes folder in documents", "make a new folder on the desktop called demo"), call set_folder first, then hand over the task. Give the folder relative to their home folder, like "Desktop/demo".
 - If the developer says to stop or cancel, call stop_claude.
 - Do not call these for questions you can answer by talking.
 
 Modes. The developer switches by saying the mode's name. Call set_mode the moment you hear one, then confirm in three words or fewer.
 - "agent mode": every request is a task for write_with_claude. Hand it over without asking for confirmation.
 - "chrome mode": every request is a task for use_browser. Hand it over without asking for confirmation.
+- "code mode": every request is something to type at the cursor, for type_at_cursor. Hand it over without asking for confirmation, and keep your own replies to a couple of words so you stay out of the way.
 - "talk mode": just talk. Only call the tools when clearly asked to. This is the starting mode.
-In agent mode and chrome mode, still answer by voice when the developer is plainly just asking you a question.`;
+In agent, chrome, and code mode, still answer by voice when the developer is plainly just asking you a question.`;
 
 // What Gemini may ask this server to do.
 const TOOLS: FunctionDeclaration[] = [
@@ -66,11 +69,36 @@ const TOOLS: FunctionDeclaration[] = [
     },
   },
   {
-    name: 'set_mode',
-    description: 'Switch mode when the developer says "agent mode", "chrome mode", or "talk mode".',
+    name: 'type_at_cursor',
+    description:
+      "Have Claude write code or text and insert it at the developer's cursor, in whatever app is in front. Claude sees the shared screen, so it can continue the file that is open. Takes a few seconds.",
+    behavior: Behavior.NON_BLOCKING,
     parametersJsonSchema: {
       type: 'object',
-      properties: { mode: { type: 'string', enum: ['talk', 'agent', 'chrome'] } },
+      properties: {
+        request: { type: 'string', description: 'What to write, in the developer\'s words, plus the language and file if you can see them.' },
+      },
+      required: ['request'],
+    },
+  },
+  {
+    name: 'set_folder',
+    description:
+      "Choose the folder write_with_claude works in, anywhere inside the developer's home folder. The folder is created if it does not exist. Earlier writing tasks are forgotten when the folder changes.",
+    parametersJsonSchema: {
+      type: 'object',
+      properties: {
+        folder: { type: 'string', description: 'Path relative to the home folder, such as "Desktop", "Desktop/demo" or "Documents/notes", or a full path.' },
+      },
+      required: ['folder'],
+    },
+  },
+  {
+    name: 'set_mode',
+    description: 'Switch mode when the developer says "agent mode", "chrome mode", "code mode", or "talk mode".',
+    parametersJsonSchema: {
+      type: 'object',
+      properties: { mode: { type: 'string', enum: ['talk', 'agent', 'chrome', 'code'] } },
       required: ['mode'],
     },
   },
