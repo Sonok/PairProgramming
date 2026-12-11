@@ -62,24 +62,33 @@ Say a mode's name to switch. The pill at the top of the page shows the current o
 | --- | --- |
 | "talk mode" | Gemini just talks with you. It still calls Claude when you clearly ask for writing or browsing. This is the starting mode. |
 | "agent mode" | Everything goes to Claude as a writing or coding task, in the workspace folder. Example: "add a retry to the fetch call in app.js". |
-| "terminal mode" | Everything you say is turned into a prompt and typed into your terminal, so you never type one. Claude looks at your shared screen, so the prompt can name the files and errors that are visible. It is typed but not sent; say "send it" or "enter" to press Return. Example: "tell it to fix the failing test and then run the suite again". Takes about three seconds. |
+| "terminal mode" | Dictation. Your words are typed into your terminal as you say them, so you can prompt a coding agent such as Claude Code without touching the keyboard. Gemini stays silent. Nothing is sent until you say so. |
 | "chrome mode" | Everything goes to Claude as a browser task, in a Chrome window that opens on first use. Example: "open Hacker News and read me the top three headlines", or "go to the search box and type …". |
 
-Terminal mode is for driving a coding agent that already runs in your terminal,
-such as Claude Code: you talk, and a clean prompt appears on its input line.
-Agent mode runs its own Claude in the background and changes files directly.
+Terminal mode is for driving a program that already runs in your terminal, such
+as Claude Code. Click into the terminal so the cursor is on its prompt line, say
+"terminal mode", and talk. While you dictate, these spoken commands work when
+you say them at the end of what you are saying:
 
-Terminal mode needs three things:
+| Say | What happens |
+| --- | --- |
+| "send it", "enter", "submit" | Presses Return, which sends the prompt. |
+| "clean it up", "polish it", "finish it" | Claude rewrites what you dictated into a clean prompt, in place: filler and misheard words fixed, and names taken from your shared screen. Takes a few seconds. |
+| "scratch that", "clear it", "start over" | Deletes everything dictated so far. |
+| "talk mode" (or another mode) | Stops dictating. |
 
-- **Share your screen**, so Claude can see the terminal. Without it, the prompt is
-  written from your words alone.
-- **Keep the terminal in front, with the cursor on the prompt line.** The text
-  lands in whichever app is frontmost when it's ready.
-- **Allow typing once:** in System Settings, open Privacy & Security, then
-  Accessibility, and switch on the terminal app you start the server from. macOS
-  also asks once whether it may control "System Events"; allow it. This is macOS only.
+The command words themselves are removed from the line. What gets typed never
+contains a line break, so nothing runs until you say "send it".
 
-What gets typed is always a single line, so nothing runs until you say "send it".
+Terminal mode needs two things:
+
+- **Keep the terminal in front.** The words go to whichever app is frontmost.
+- **Allow typing:** if macOS blocks it, open System Settings, then Privacy &
+  Security, then Accessibility, and switch on the app the server was started
+  from (your terminal or editor). macOS may also ask once whether it may control
+  "System Events"; allow it. This is macOS only.
+
+Sharing your screen is optional here; it only helps "clean it up".
 
 In every mode:
 
@@ -132,7 +141,8 @@ for it, including what it sees on your screen.
 | `server/index.ts` | Serves the page and relays a WebSocket between the browser and Gemini. Only listens on `127.0.0.1`. |
 | `server/gemini.ts` | One Gemini Live session: connects, sends audio and video, runs tool calls, and reconnects on its own. The model name, system prompt, and tool list live here. |
 | `server/claude.ts` | Runs tasks in Claude Code through the Agent SDK. Defines the two workers and what each is allowed to do. |
-| `server/typing.ts` | Pastes text at the cursor for terminal mode, puts your clipboard back, and presses Return when asked. |
+| `server/typing.ts` | Sends keystrokes to the frontmost app: typing, backspace, and Return. |
+| `server/dictation.ts` | Terminal mode: types your words as they arrive and handles "send it", "scratch that", and "clean it up". |
 | `server/workspace.ts` | Tracks the folder Claude writes in, and checks a folder chosen by voice. |
 | `server/browser.ts` | Starts the Chrome window for chrome mode (through Playwright) and keeps it open between tasks. |
 | `public/app.js` | Captures the mic and screen, plays Gemini's audio, and draws the transcript. |
@@ -159,8 +169,8 @@ The API key stays in the server process. The browser never sees it.
   browser's site settings and reload.
 - **"macOS blocked the typing"**: terminal mode needs the Accessibility permission described
   under "Modes". After switching it on, restart the terminal and the server.
-- **Terminal mode typed into the wrong window**: the text goes to whichever app is in front
-  when it's ready. Delete it there, click back into your terminal, and ask again.
+- **Terminal mode typed into the wrong window**: the words go to whichever app is in front.
+  The Claude panel shows "Typing into …" with the app's name. Click into your terminal and carry on.
 - **Gemini says it can't read the screen**: share a single window and zoom in. Frames
   are scaled down to 1280 pixels on the longest side.
 
@@ -171,10 +181,11 @@ Nobody is there to approve anything, so each worker has fixed limits.
 - **Writer:** reads and edits files in the current folder (see "Choosing where
   Claude writes"). It cannot run
   commands, so it won't run tests or install packages.
-- **Typist (terminal mode):** has no tools at all. It sees your request and one
-  picture of your shared screen, and replies with one line of text. The server
-  pastes that line into the frontmost app, and presses Return only when you say
-  to send it. Whatever you send is then up to the program in your terminal.
+- **Terminal mode:** the server types your own spoken words into the frontmost
+  app and presses Return only when you say to send. The Claude that does "clean
+  it up" has no tools at all: it sees the dictated text and one picture of your
+  shared screen, and replies with one line. Whatever you send is then up to the
+  program in your terminal.
 - **Browser driver:** controls the Chrome window only. It cannot read or change
   your files. It is told to treat page text as content rather than instructions,
   never to type passwords or payment details, and not to buy, send, post, or
@@ -186,5 +197,8 @@ Nobody is there to approve anything, so each worker has fixed limits.
 - Each worker runs one task at a time.
 - The browser driver works in its own Chrome window. It does not take over your
   everyday Chrome or other desktop apps.
-- Terminal mode only adds text at the cursor and presses Return. It cannot edit
-  or clear what is already on the prompt line.
+- Terminal mode can only remove what it typed itself. It cannot edit text that
+  was already on the prompt line, and if you type by hand in the middle of
+  dictating, "scratch that" and "clean it up" will delete the wrong characters.
+- Terminal mode types what the speech recognizer heard, so technical words can
+  come out wrong. "Clean it up" fixes most of that.

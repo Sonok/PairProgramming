@@ -6,8 +6,8 @@ import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { browserUrl, stopBrowser } from './browser.ts';
 import { browserConfig, ClaudeWorker, typistConfig, writerConfig } from './claude.ts';
+import { Dictation } from './dictation.ts';
 import { GeminiLive, MODEL } from './gemini.ts';
-import { pressReturn, typeAtCursor } from './typing.ts';
 import { chooseFolder, currentFolder } from './workspace.ts';
 
 if (Number(process.versions.node.split('.')[0]) < 22) {
@@ -44,6 +44,8 @@ wss.on('connection', (ws: WebSocket) => {
   const send = (msg: object) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
   let gemini: GeminiLive | undefined;
   let lastFrame: { jpeg: Buffer; at: number } | undefined; // latest look at the shared screen
+  let mode = 'talk';
+  const dictation = new Dictation((kind, text) => send({ type: 'claude', agent: 'typing', kind, text }));
   // 'files' and 'browser' say which panel line the page should draw.
   const writer = new ClaudeWorker(writerConfig(currentFolder()), (kind, text) => send({ type: 'claude', agent: 'files', kind, text }));
   const browser = new ClaudeWorker(
@@ -53,20 +55,31 @@ wss.on('connection', (ws: WebSocket) => {
 
   const typist = new ClaudeWorker(typistConfig(currentFolder()), (kind, text) => send({ type: 'claude', agent: 'typing', kind, text }));
 
-  // Terminal mode: Claude writes the prompt, looking at the screen if it is shared, and it is pasted at the cursor.
-  const typeForMe = async (request: string) => {
+  // "Clean it up": Claude rewrites what was dictated, looking at the screen if it is shared.
+  const polish = async () => {
     const frame = lastFrame && Date.now() - lastFrame.at < FRAME_FRESH_MS ? lastFrame.jpeg : undefined;
-    const reply = await typist.run(request, frame);
-    // One line, always: a line break pasted into a shell would run what came before it.
-    const text = reply.replace(/\s*\n\s*/g, ' ').trim();
-    const app = await typeAtCursor(text);
-    return `Typed it into ${app}. It has not been sent.${frame ? '' : ' The screen was not shared, so it was written without seeing the terminal.'}`;
+    await dictation.replace((draft) => typist.run(draft, frame));
+    return 'Cleaned up. It has not been sent.';
   };
 
   const toolCall = async (name: string, args: Record<string, unknown>) => {
+    console.log('[tool]', name, JSON.stringify(args));
+    try {
+      const result = await runTool(name, args);
+      console.log('[tool]', name, '->', JSON.stringify(result).slice(0, 200));
+      return result;
+    } catch (err) {
+      console.error('[tool]', name, 'failed:', err instanceof Error ? err.message : err);
+      throw err;
+    }
+  };
+
+  const runTool = async (name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
     if (name === 'set_mode') {
       if (!['talk', 'agent', 'chrome', 'terminal'].includes(args.mode as string)) return { error: 'Unknown mode.' };
-      send({ type: 'mode', mode: args.mode });
+      if (mode === 'terminal') await dictation.leave();
+      mode = args.mode as string;
+      send({ type: 'mode', mode });
       return { output: `Now in ${args.mode} mode.` };
     }
     if (name === 'set_folder') {
@@ -81,12 +94,17 @@ wss.on('connection', (ws: WebSocket) => {
       const stopped = [writer.cancel(), browser.cancel(), typist.cancel()].some(Boolean);
       return { output: stopped ? 'Stopped.' : 'Claude was not working on anything.' };
     }
-    if (name === 'type_in_terminal') {
-      if (typeof args.request !== 'string' || !args.request.trim()) return { error: 'No request was given.' };
-      if (typist.busy) return { error: 'Claude is still typing the previous request.' };
-      return { output: await typeForMe(args.request) };
+    if (name === 'polish_prompt') {
+      if (typist.busy) return { error: 'Claude is still cleaning up the last one.' };
+      return { output: await polish() };
     }
-    if (name === 'press_enter') return { output: `Pressed Return in ${await pressReturn()}.` };
+    if (name === 'press_enter') return { output: `Sent in ${await dictation.send()}.` };
+    if (name === 'clear_prompt') {
+      await dictation.clear();
+      return { output: 'Cleared.' };
+    }
+    // Dictation is addressed to the terminal, not to Claude here, however much it sounds like a task.
+    if (mode === 'terminal') return { output: 'Ignored: in terminal mode the developer is dictating. Say nothing.' };
     const worker = name === 'write_with_claude' ? writer : name === 'use_browser' ? browser : undefined;
     if (!worker) return { error: `Unknown tool: ${name}` };
     if (typeof args.task !== 'string' || !args.task.trim()) return { error: 'No task was given.' };
@@ -109,9 +127,13 @@ wss.on('connection', (ws: WebSocket) => {
       if (!apiKey) return send({ type: 'status', state: 'closed', detail: 'GEMINI_API_KEY is missing. Add it to .env and restart.' });
       gemini = new GeminiLive(apiKey, {
         status: (state, detail) => send({ type: 'status', state, detail }),
-        audio: (pcm) => ws.readyState === ws.OPEN && ws.send(pcm),
+        // In terminal mode Gemini stays quiet, and your words are typed as you say them.
+        audio: (pcm) => mode !== 'terminal' && ws.readyState === ws.OPEN && ws.send(pcm),
         interrupted: () => send({ type: 'interrupted' }),
-        transcript: (role, text) => send({ type: 'transcript', role, text }),
+        transcript: (role, text) => {
+          send({ type: 'transcript', role, text });
+          if (mode === 'terminal' && role === 'user') dictation.hear(text);
+        },
         turnComplete: () => send({ type: 'turnComplete' }),
         toolCall,
       });

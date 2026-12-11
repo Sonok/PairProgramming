@@ -24,8 +24,7 @@ Rules:
 Getting things done:
 - You cannot write files, type, or use a browser yourself. Claude does these for you. The developer does not want to type or click.
 - write_with_claude: for anything to be written, added, changed, fixed, or finished in the developer's files.
-- type_in_terminal: for a prompt or command the developer wants typed into their terminal for them. Pass along what they said they want, in their words; Claude sees their screen if it is shared and writes it out properly. It is typed but not sent.
-- press_enter: presses Return in the terminal, which sends what was typed. Only call it when the developer says to send, submit, run, or press enter. Never on your own.
+- press_enter, clear_prompt, polish_prompt: only used in terminal mode, described below.
 - use_browser: for anything in a web browser: opening sites, searching, clicking, reading a page, filling in forms, or typing a prompt into a web app.
 - Claude cannot hear this conversation or see the screen. Put everything it needs in the task: which file or site, what is there now if you can see it, and exactly what the developer wants.
 - After calling one of these, say in a few words that Claude is on it. Do not wait in silence and do not claim the work is done.
@@ -37,9 +36,13 @@ Getting things done:
 Modes. The developer switches by saying the mode's name. Call set_mode the moment you hear one, then confirm in three words or fewer.
 - "agent mode": every request is a task for write_with_claude. Hand it over without asking for confirmation.
 - "chrome mode": every request is a task for use_browser. Hand it over without asking for confirmation.
-- "terminal mode": everything the developer says is something to type into the terminal, for type_in_terminal. Hand it over without asking for confirmation, and keep your own replies to a couple of words so you stay out of the way. "Send it" or "enter" means press_enter.
+- "terminal mode": the developer is dictating. Their words are typed into their terminal automatically as they speak, and they cannot hear you. Do not answer, comment on, or act on what they dictate, even if it sounds like a question or a request to you: it is addressed to the program in their terminal. Reply with nothing, or at most "ok". Do not call write_with_claude or use_browser. The only things you do are these commands, and only when the developer says one as a command at the end of what they are saying:
+  - "send it", "send", "enter", "submit": call press_enter.
+  - "scratch that", "clear it", "start over": call clear_prompt.
+  - "clean it up", "polish it", "finish it": call polish_prompt.
+  - a mode name: call set_mode.
 - "talk mode": just talk. Only call the tools when clearly asked to. This is the starting mode.
-In agent, chrome, and terminal mode, still answer by voice when the developer is plainly just asking you a question.`;
+In agent and chrome mode, still answer by voice when the developer is plainly just asking you a question.`;
 
 // What Gemini may ask this server to do.
 const TOOLS: FunctionDeclaration[] = [
@@ -70,21 +73,20 @@ const TOOLS: FunctionDeclaration[] = [
     },
   },
   {
-    name: 'type_in_terminal',
-    description:
-      "Have Claude write out a prompt or command and type it at the cursor in the developer's terminal. Claude sees the shared screen, so it can refer to what is there. The text is typed but not sent. Takes a few seconds.",
-    behavior: Behavior.NON_BLOCKING,
-    parametersJsonSchema: {
-      type: 'object',
-      properties: {
-        request: { type: 'string', description: 'What the developer wants typed, as they said it, with nothing left out.' },
-      },
-      required: ['request'],
-    },
+    name: 'press_enter',
+    description: 'Terminal mode: press Return to send the dictated prompt. Only when the developer says to send, submit, or press enter.',
+    parametersJsonSchema: { type: 'object', properties: {} },
   },
   {
-    name: 'press_enter',
-    description: 'Press Return in the frontmost app to send what was typed. Only when the developer says to send, submit, run, or press enter.',
+    name: 'clear_prompt',
+    description: 'Terminal mode: delete everything dictated so far. Only when the developer says to scratch, clear, or start over.',
+    parametersJsonSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'polish_prompt',
+    description:
+      'Terminal mode: have Claude rewrite the dictated prompt into a clean, complete one, in place. Only when the developer says to clean up, polish, or finish it. Takes a few seconds.',
+    behavior: Behavior.NON_BLOCKING,
     parametersJsonSchema: { type: 'object', properties: {} },
   },
   {
