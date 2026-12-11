@@ -7,7 +7,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { browserUrl, stopBrowser } from './browser.ts';
 import { browserConfig, ClaudeWorker, typistConfig, writerConfig } from './claude.ts';
 import { GeminiLive, MODEL } from './gemini.ts';
-import { typeAtCursor } from './typing.ts';
+import { pressReturn, typeAtCursor } from './typing.ts';
 import { chooseFolder, currentFolder } from './workspace.ts';
 
 if (Number(process.versions.node.split('.')[0]) < 22) {
@@ -53,18 +53,19 @@ wss.on('connection', (ws: WebSocket) => {
 
   const typist = new ClaudeWorker(typistConfig(currentFolder()), (kind, text) => send({ type: 'claude', agent: 'typing', kind, text }));
 
-  // Code mode: Claude writes the text, looking at the screen if it is shared, and it is pasted at the cursor.
+  // Terminal mode: Claude writes the prompt, looking at the screen if it is shared, and it is pasted at the cursor.
   const typeForMe = async (request: string) => {
     const frame = lastFrame && Date.now() - lastFrame.at < FRAME_FRESH_MS ? lastFrame.jpeg : undefined;
     const reply = await typist.run(request, frame);
-    const text = reply.replace(/^```[^\n]*\n([\s\S]*?)\n?```\s*$/, '$1'); // in case it fenced the code anyway
+    // One line, always: a line break pasted into a shell would run what came before it.
+    const text = reply.replace(/\s*\n\s*/g, ' ').trim();
     const app = await typeAtCursor(text);
-    return `Typed ${text.split('\n').length} lines into ${app}.${frame ? '' : ' The screen was not shared, so it was written without seeing the file.'}`;
+    return `Typed it into ${app}. It has not been sent.${frame ? '' : ' The screen was not shared, so it was written without seeing the terminal.'}`;
   };
 
   const toolCall = async (name: string, args: Record<string, unknown>) => {
     if (name === 'set_mode') {
-      if (!['talk', 'agent', 'chrome', 'code'].includes(args.mode as string)) return { error: 'Unknown mode.' };
+      if (!['talk', 'agent', 'chrome', 'terminal'].includes(args.mode as string)) return { error: 'Unknown mode.' };
       send({ type: 'mode', mode: args.mode });
       return { output: `Now in ${args.mode} mode.` };
     }
@@ -80,11 +81,12 @@ wss.on('connection', (ws: WebSocket) => {
       const stopped = [writer.cancel(), browser.cancel(), typist.cancel()].some(Boolean);
       return { output: stopped ? 'Stopped.' : 'Claude was not working on anything.' };
     }
-    if (name === 'type_at_cursor') {
+    if (name === 'type_in_terminal') {
       if (typeof args.request !== 'string' || !args.request.trim()) return { error: 'No request was given.' };
       if (typist.busy) return { error: 'Claude is still typing the previous request.' };
       return { output: await typeForMe(args.request) };
     }
+    if (name === 'press_enter') return { output: `Pressed Return in ${await pressReturn()}.` };
     const worker = name === 'write_with_claude' ? writer : name === 'use_browser' ? browser : undefined;
     if (!worker) return { error: `Unknown tool: ${name}` };
     if (typeof args.task !== 'string' || !args.task.trim()) return { error: 'No task was given.' };

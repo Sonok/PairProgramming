@@ -24,7 +24,8 @@ Rules:
 Getting things done:
 - You cannot write files, type, or use a browser yourself. Claude does these for you. The developer does not want to type or click.
 - write_with_claude: for anything to be written, added, changed, fixed, or finished in the developer's files.
-- type_at_cursor: for text or code the developer wants typed right where their cursor is, in the editor or app they are using. Claude sees their screen if it is shared. Say what to write; do not write the code yourself.
+- type_in_terminal: for a prompt or command the developer wants typed into their terminal for them. Pass along what they said they want, in their words; Claude sees their screen if it is shared and writes it out properly. It is typed but not sent.
+- press_enter: presses Return in the terminal, which sends what was typed. Only call it when the developer says to send, submit, run, or press enter. Never on your own.
 - use_browser: for anything in a web browser: opening sites, searching, clicking, reading a page, filling in forms, or typing a prompt into a web app.
 - Claude cannot hear this conversation or see the screen. Put everything it needs in the task: which file or site, what is there now if you can see it, and exactly what the developer wants.
 - After calling one of these, say in a few words that Claude is on it. Do not wait in silence and do not claim the work is done.
@@ -36,9 +37,9 @@ Getting things done:
 Modes. The developer switches by saying the mode's name. Call set_mode the moment you hear one, then confirm in three words or fewer.
 - "agent mode": every request is a task for write_with_claude. Hand it over without asking for confirmation.
 - "chrome mode": every request is a task for use_browser. Hand it over without asking for confirmation.
-- "code mode": every request is something to type at the cursor, for type_at_cursor. Hand it over without asking for confirmation, and keep your own replies to a couple of words so you stay out of the way.
+- "terminal mode": everything the developer says is something to type into the terminal, for type_in_terminal. Hand it over without asking for confirmation, and keep your own replies to a couple of words so you stay out of the way. "Send it" or "enter" means press_enter.
 - "talk mode": just talk. Only call the tools when clearly asked to. This is the starting mode.
-In agent, chrome, and code mode, still answer by voice when the developer is plainly just asking you a question.`;
+In agent, chrome, and terminal mode, still answer by voice when the developer is plainly just asking you a question.`;
 
 // What Gemini may ask this server to do.
 const TOOLS: FunctionDeclaration[] = [
@@ -69,17 +70,22 @@ const TOOLS: FunctionDeclaration[] = [
     },
   },
   {
-    name: 'type_at_cursor',
+    name: 'type_in_terminal',
     description:
-      "Have Claude write code or text and insert it at the developer's cursor, in whatever app is in front. Claude sees the shared screen, so it can continue the file that is open. Takes a few seconds.",
+      "Have Claude write out a prompt or command and type it at the cursor in the developer's terminal. Claude sees the shared screen, so it can refer to what is there. The text is typed but not sent. Takes a few seconds.",
     behavior: Behavior.NON_BLOCKING,
     parametersJsonSchema: {
       type: 'object',
       properties: {
-        request: { type: 'string', description: 'What to write, in the developer\'s words, plus the language and file if you can see them.' },
+        request: { type: 'string', description: 'What the developer wants typed, as they said it, with nothing left out.' },
       },
       required: ['request'],
     },
+  },
+  {
+    name: 'press_enter',
+    description: 'Press Return in the frontmost app to send what was typed. Only when the developer says to send, submit, run, or press enter.',
+    parametersJsonSchema: { type: 'object', properties: {} },
   },
   {
     name: 'set_folder',
@@ -95,10 +101,10 @@ const TOOLS: FunctionDeclaration[] = [
   },
   {
     name: 'set_mode',
-    description: 'Switch mode when the developer says "agent mode", "chrome mode", "code mode", or "talk mode".',
+    description: 'Switch mode when the developer says "agent mode", "chrome mode", "terminal mode", or "talk mode".',
     parametersJsonSchema: {
       type: 'object',
-      properties: { mode: { type: 'string', enum: ['talk', 'agent', 'chrome', 'code'] } },
+      properties: { mode: { type: 'string', enum: ['talk', 'agent', 'chrome', 'terminal'] } },
       required: ['mode'],
     },
   },

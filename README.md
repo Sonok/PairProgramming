@@ -2,8 +2,8 @@
 
 Talk to Gemini out loud while you code. It hears your microphone, can see your
 screen if you share it, and answers by voice. When you ask for something to be
-written, it hands the task to Claude Code, which can edit your files, type code
-at your cursor like a spoken autocomplete, or drive a Chrome window for you. You
+written, it hands the task to Claude Code, which can edit your files, type out
+prompts in your terminal for you, or drive a Chrome window. You
 don't have to type or click. Everything runs on your own machine: a small local
 server relays between your browser, Gemini Live, and Claude Code.
 
@@ -62,23 +62,24 @@ Say a mode's name to switch. The pill at the top of the page shows the current o
 | --- | --- |
 | "talk mode" | Gemini just talks with you. It still calls Claude when you clearly ask for writing or browsing. This is the starting mode. |
 | "agent mode" | Everything goes to Claude as a writing or coding task, in the workspace folder. Example: "add a retry to the fetch call in app.js". |
-| "code mode" | Everything is typed at your cursor, in whatever app is in front. Claude looks at your shared screen, continues the file you have open in the same style, and the text is pasted where the cursor is. Example: "write a function that validates an email address". Takes about three seconds. |
+| "terminal mode" | Everything you say is turned into a prompt and typed into your terminal, so you never type one. Claude looks at your shared screen, so the prompt can name the files and errors that are visible. It is typed but not sent; say "send it" or "enter" to press Return. Example: "tell it to fix the failing test and then run the suite again". Takes about three seconds. |
 | "chrome mode" | Everything goes to Claude as a browser task, in a Chrome window that opens on first use. Example: "open Hacker News and read me the top three headlines", or "go to the search box and type …". |
 
-Agent mode and code mode differ in where the result goes. Agent mode changes
-files on disk in the chosen folder, and suits bigger jobs across several files.
-Code mode types into the window you are looking at, and suits writing the next
-piece of the file in front of you.
+Terminal mode is for driving a coding agent that already runs in your terminal,
+such as Claude Code: you talk, and a clean prompt appears on its input line.
+Agent mode runs its own Claude in the background and changes files directly.
 
-Code mode needs three things:
+Terminal mode needs three things:
 
-- **Share your screen**, so Claude can see the file and where the cursor is.
-  Without it, Claude writes from your words alone.
-- **Keep your cursor where the text should go**, with the editor in front. The
-  text lands in whichever app is frontmost when it's ready. Undo (Cmd+Z) removes it.
+- **Share your screen**, so Claude can see the terminal. Without it, the prompt is
+  written from your words alone.
+- **Keep the terminal in front, with the cursor on the prompt line.** The text
+  lands in whichever app is frontmost when it's ready.
 - **Allow typing once:** in System Settings, open Privacy & Security, then
   Accessibility, and switch on the terminal app you start the server from. macOS
   also asks once whether it may control "System Events"; allow it. This is macOS only.
+
+What gets typed is always a single line, so nothing runs until you say "send it".
 
 In every mode:
 
@@ -131,7 +132,7 @@ for it, including what it sees on your screen.
 | `server/index.ts` | Serves the page and relays a WebSocket between the browser and Gemini. Only listens on `127.0.0.1`. |
 | `server/gemini.ts` | One Gemini Live session: connects, sends audio and video, runs tool calls, and reconnects on its own. The model name, system prompt, and tool list live here. |
 | `server/claude.ts` | Runs tasks in Claude Code through the Agent SDK. Defines the two workers and what each is allowed to do. |
-| `server/typing.ts` | Pastes text at the cursor for code mode, then puts your clipboard back. |
+| `server/typing.ts` | Pastes text at the cursor for terminal mode, puts your clipboard back, and presses Return when asked. |
 | `server/workspace.ts` | Tracks the folder Claude writes in, and checks a folder chosen by voice. |
 | `server/browser.ts` | Starts the Chrome window for chrome mode (through Playwright) and keeps it open between tasks. |
 | `public/app.js` | Captures the mic and screen, plays Gemini's audio, and draws the transcript. |
@@ -156,10 +157,10 @@ The API key stays in the server process. The browser never sees it.
   try again, or check the key's tier at <https://aistudio.google.com/apikey>.
 - **"Microphone permission was denied"**: allow the mic for `localhost:3210` in the
   browser's site settings and reload.
-- **"macOS blocked the typing"**: code mode needs the Accessibility permission described
+- **"macOS blocked the typing"**: terminal mode needs the Accessibility permission described
   under "Modes". After switching it on, restart the terminal and the server.
-- **Code mode typed into the wrong window**: the text goes to whichever app is in front
-  when it's ready. Press Cmd+Z there, click back into your editor, and ask again.
+- **Terminal mode typed into the wrong window**: the text goes to whichever app is in front
+  when it's ready. Delete it there, click back into your terminal, and ask again.
 - **Gemini says it can't read the screen**: share a single window and zoom in. Frames
   are scaled down to 1280 pixels on the longest side.
 
@@ -170,9 +171,10 @@ Nobody is there to approve anything, so each worker has fixed limits.
 - **Writer:** reads and edits files in the current folder (see "Choosing where
   Claude writes"). It cannot run
   commands, so it won't run tests or install packages.
-- **Typist (code mode):** has no tools at all. It sees your request and one
-  picture of your shared screen, and replies with text. The server pastes that
-  text into the frontmost app; nothing else is sent to your keyboard.
+- **Typist (terminal mode):** has no tools at all. It sees your request and one
+  picture of your shared screen, and replies with one line of text. The server
+  pastes that line into the frontmost app, and presses Return only when you say
+  to send it. Whatever you send is then up to the program in your terminal.
 - **Browser driver:** controls the Chrome window only. It cannot read or change
   your files. It is told to treat page text as content rather than instructions,
   never to type passwords or payment details, and not to buy, send, post, or
@@ -184,5 +186,5 @@ Nobody is there to approve anything, so each worker has fixed limits.
 - Each worker runs one task at a time.
 - The browser driver works in its own Chrome window. It does not take over your
   everyday Chrome or other desktop apps.
-- Code mode inserts text at the cursor. It does not move the cursor, select, or
-  delete, so "replace that function" is a job for agent mode.
+- Terminal mode only adds text at the cursor and presses Return. It cannot edit
+  or clear what is already on the prompt line.
