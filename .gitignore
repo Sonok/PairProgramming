@@ -3,3 +3,4 @@ node_modules
 workspace
 .browser-profile
 .playwright-mcp
+.server.log

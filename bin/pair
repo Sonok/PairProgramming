@@ -1,0 +1,63 @@
+#!/bin/zsh
+# Launcher for the voice pair programmer.
+#   pair          start the server if it isn't running, then open the page
+#   pair stop     stop the server
+#   pair status   say whether it is running
+#   pair logs     follow the server log
+#   pair restart  stop, then start
+
+DIR=${0:A:h:h} # the project folder, wherever this is called from
+PORT=${PORT:-3210}
+URL="http://localhost:$PORT"
+LOG="$DIR/.server.log"
+
+# Prints the server's process id, but only if the thing on the port is this project.
+server_pid() {
+  local pid
+  pid=$(lsof -tiTCP:$PORT -sTCP:LISTEN 2>/dev/null | head -1)
+  [[ -n $pid ]] && ps -o command= -p $pid | grep -qF "$DIR" && echo $pid
+}
+
+start() {
+  if [[ -n $(server_pid) ]]; then
+    echo "Already running at $URL"
+    return 0
+  fi
+  if lsof -tiTCP:$PORT -sTCP:LISTEN >/dev/null 2>&1; then
+    echo "Port $PORT is in use by another program. Stop it, or run with PORT=<number> pair."
+    return 1
+  fi
+  cd "$DIR" || return 1
+  # Node 22 is required. Use nvm when it is installed; .nvmrc names the version.
+  if [[ -s ${NVM_DIR:-$HOME/.nvm}/nvm.sh ]]; then
+    source "${NVM_DIR:-$HOME/.nvm}/nvm.sh"
+    nvm use >/dev/null || { echo "Run 'nvm install' in $DIR first."; return 1; }
+  fi
+  [[ -d node_modules ]] || npm install || return 1
+  PORT=$PORT nohup node_modules/.bin/tsx server/index.ts >"$LOG" 2>&1 &!
+  for i in {1..40}; do
+    [[ -n $(server_pid) ]] && { echo "Started at $URL"; return 0; }
+    sleep 0.25
+  done
+  echo "The server did not start. Last lines of $LOG:"
+  tail -5 "$LOG"
+  return 1
+}
+
+stop() {
+  local pid=$(server_pid)
+  if [[ -z $pid ]]; then
+    echo "Not running."
+  else
+    kill $pid && echo "Stopped."
+  fi
+}
+
+case ${1:-open} in
+  open) start && { [[ -n $PAIR_NO_OPEN ]] || open "$URL"; } ;;
+  stop) stop ;;
+  restart) stop; sleep 1; start ;;
+  status) [[ -n $(server_pid) ]] && echo "Running at $URL" || echo "Not running." ;;
+  logs) tail -f "$LOG" ;;
+  *) echo "Usage: pair [stop|restart|status|logs]"; exit 1 ;;
+esac

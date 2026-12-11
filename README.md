@@ -40,10 +40,33 @@ WORKSPACE_DIR=/path/to/your/project
 ## Run
 
 ```sh
-npm run dev
+bin/pair
 ```
 
-Then open <http://localhost:3210>.
+This starts the server in the background if it isn't already running (picking
+Node 22 through nvm) and opens <http://localhost:3210>. Run it again any time
+to get the page back.
+
+| Command | What it does |
+| --- | --- |
+| `bin/pair` | Start if needed, then open the page. |
+| `bin/pair stop` | Stop the server. |
+| `bin/pair restart` | Stop, then start. Use this after changing code or `.env`. |
+| `bin/pair status` | Say whether it is running. |
+| `bin/pair logs` | Follow the server log (`.server.log`). |
+
+To launch it from any folder, add an alias to `~/.zshrc`, with the path to
+your copy:
+
+```sh
+alias pair="/path/to/PairProgramming/bin/pair"
+```
+
+`npm run dev` still works if you want the server in the foreground.
+
+Typing mode sends keystrokes as the app you launched from. If you start the
+server from a different terminal app than before, macOS may ask for the
+Accessibility permission again for that app.
 
 1. Click **Start** and allow the microphone.
 2. Wait for the pill at the top right to say **Connected**, then talk.
