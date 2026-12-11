@@ -7,6 +7,34 @@ Chrome window. In typing mode it types what you say into whatever app you're in.
 don't have to type or click. Everything runs on your own machine: a small local
 server relays between your browser, Gemini Live, and Claude Code.
 
+## Quick guide: what to say
+
+Start it with `bin/pair`, click **Start**, and talk. Everything below is a spoken
+command; the sections further down explain each one.
+
+| You want to | Say |
+| --- | --- |
+| Just talk, ask questions | "talk mode" (the starting mode) |
+| Have Claude write or change files | "agent mode", then the task: "add a retry to the fetch call in app.js" |
+| Dictate into any app (terminal, chat box, editor) | Click where the text should go, then "typing mode" (also "dictation mode" or "terminal mode") and talk |
+| Send what you dictated | "send it" (or "enter", "submit") |
+| Tidy what you dictated | "clean it up" (or "polish it", "finish it") |
+| Erase what you dictated | "scratch that" (or "clear it", "start over") |
+| Have Claude use a browser | "chrome mode", then the task: "open Hacker News and read me the top three headlines" |
+| Fill out a job application | "fill out this application" (it never submits) |
+| Pause everything | "mute", and later "unmute" |
+| Cancel what Claude is doing | "stop" or "stop Claude" |
+| Change the folder Claude writes in | "work on my desktop", "make a new folder on the desktop called demo" |
+| Have it remember something about you | "remember that Stripe is tier one", "remember I like short answers" |
+| Have it forget something | "forget what I said about Oracle" |
+
+Good to know:
+
+- In typing mode Gemini stays silent and nothing is sent until you say "send it".
+  Leave it by saying another mode's name.
+- The mode pill at the top of the page shows the current mode, and "Muted" when muted.
+- Share your screen if you want Gemini to see what you're looking at. It's optional.
+
 ## What you need
 
 - **Node 22 or newer.** The repo has an `.nvmrc`, so `nvm use` picks the right one.
