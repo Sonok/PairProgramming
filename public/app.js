@@ -169,6 +169,10 @@ function onServerMessage(e) {
     addTranscript(msg.role, msg.text);
   } else if (msg.type === 'turnComplete') {
     bubble = null;
+  } else if (msg.type === 'claude') {
+    addClaude(msg.kind, msg.text);
+  } else if (msg.type === 'workspace') {
+    $('workspace').textContent = `in ${msg.path}`;
   }
 }
 
@@ -203,5 +207,23 @@ function addTranscript(role, text) {
     box.append(bubble);
   }
   bubble.lastChild.textContent += text;
+  box.scrollTop = box.scrollHeight;
+}
+
+// One line per thing Claude does: the task, each file it touches, and the outcome.
+function addClaude(kind, text) {
+  const box = $('claude');
+  box.querySelector('.empty')?.remove();
+  const line = document.createElement('p');
+  line.className = kind;
+  const label = { start: 'Task', step: '', done: 'Done', error: 'Failed' }[kind];
+  if (label) {
+    const who = document.createElement('span');
+    who.className = 'who';
+    who.textContent = label;
+    line.append(who);
+  }
+  line.append(document.createTextNode(text));
+  box.append(line);
   box.scrollTop = box.scrollHeight;
 }

@@ -85,3 +85,19 @@ button:disabled { opacity: 0.45; cursor: default; }
 .transcript .empty { color: var(--muted); }
 .transcript .who { font-size: 12px; font-weight: 600; color: var(--muted); margin-right: 8px; }
 .transcript .gemini .who { color: var(--accent); }
+
+.where { text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: 6px; }
+.log {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 16px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.log p { margin: 0 0 6px; overflow-wrap: anywhere; }
+.log .empty { color: var(--muted); }
+.log .who { font-size: 12px; font-weight: 600; color: var(--muted); margin-right: 8px; }
+.log .step { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; padding-left: 12px; }
+.log .done .who { color: var(--accent); }
+.log .error, .log .error .who { color: var(--bad); }

@@ -1,9 +1,11 @@
 // Local server: serves the page and relays between the browser and Gemini Live.
 // All API keys stay in this process. The browser never sees them.
+import { mkdirSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { ClaudeWorker } from './claude.ts';
 import { GeminiLive, MODEL } from './gemini.ts';
 
 if (Number(process.versions.node.split('.')[0]) < 22) {
@@ -17,6 +19,9 @@ try {
 }
 
 const PORT = Number(process.env.PORT) || 3210;
+// The folder Claude reads and writes in. Defaults to ./workspace so a first try can't touch real work.
+const WORKSPACE = path.resolve(process.env.WORKSPACE_DIR || path.join(import.meta.dirname, '..', 'workspace'));
+mkdirSync(WORKSPACE, { recursive: true });
 const ORIGINS = [`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`];
 
 // Tags on binary messages from the browser
@@ -37,6 +42,15 @@ const wss = new WebSocketServer({
 wss.on('connection', (ws: WebSocket) => {
   const send = (msg: object) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
   let gemini: GeminiLive | undefined;
+  const claude = new ClaudeWorker(WORKSPACE, (kind, text) => send({ type: 'claude', kind, text }));
+
+  const toolCall = async (name: string, args: Record<string, unknown>) => {
+    if (name === 'stop_claude') return { output: claude.cancel() ? 'Stopped.' : 'Claude was not working on anything.' };
+    if (name !== 'write_with_claude') return { error: `Unknown tool: ${name}` };
+    if (typeof args.task !== 'string' || !args.task.trim()) return { error: 'No task was given.' };
+    if (claude.busy) return { error: 'Claude is still working on the previous task. Wait for it, or stop it first.' };
+    return { output: await claude.run(args.task) };
+  };
 
   ws.on('message', (data: Buffer, isBinary: boolean) => {
     if (isBinary) {
@@ -54,16 +68,22 @@ wss.on('connection', (ws: WebSocket) => {
         interrupted: () => send({ type: 'interrupted' }),
         transcript: (role, text) => send({ type: 'transcript', role, text }),
         turnComplete: () => send({ type: 'turnComplete' }),
+        toolCall,
       });
+      send({ type: 'workspace', path: WORKSPACE });
       gemini.start();
     }
   });
 
-  ws.on('close', () => gemini?.stop());
+  ws.on('close', () => {
+    gemini?.stop();
+    claude.cancel();
+  });
 });
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`Voice pair programmer: http://localhost:${PORT}  (model: ${MODEL})`);
+  console.log(`Claude writes in: ${WORKSPACE}`);
   if (!process.env.GEMINI_API_KEY) console.warn('WARNING: GEMINI_API_KEY is not set. Copy .env.example to .env and add your key.');
   if (process.env.ANTHROPIC_API_KEY) {
     console.warn('WARNING: ANTHROPIC_API_KEY is set in your environment. Claude Code would bill the API instead of your subscription. Unset it and restart.');
