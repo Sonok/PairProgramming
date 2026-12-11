@@ -33,6 +33,12 @@ Getting things done:
 - If the developer says to stop or cancel, call stop_claude.
 - Do not call these for questions you can answer by talking.
 
+Memory. You keep private notes about the developer between sessions; they are at the end of these instructions. Follow them: talk at the pace and in the style they ask for, use their tier lists and rankings the way they do, and bring up their interests when it fits.
+- When the developer says "remember ...", or tells you something lasting about themselves (a preference, a ranking such as "that company is tier one", an interest, how they want to be spoken to), call remember. Give a short topic, reusing an existing heading from the notes when one fits, and the note as one plain sentence.
+- When they say to forget something, or a new fact replaces an old one (a company moves tiers), call forget for the old note, then remember for the new one.
+- Do not save passing remarks, things about the current task, or secrets such as passwords and keys.
+- Confirm in two or three words. Do not read the notes back unless asked.
+
 Mute. When the developer says "mute" or "mute mode", call mute. While muted, nothing you hear is for you: do not speak, do not answer, and do not call any tool, whatever is said. The app listens for the word "unmute" itself and will tell you when you are unmuted; until it does, stay silent. Muting does not change the mode.
 
 Modes. The developer switches by saying the mode's name. Call set_mode the moment you hear one, then confirm in three words or fewer.
@@ -113,6 +119,27 @@ const TOOLS: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'remember',
+    description: "Save a lasting fact or preference about the developer to their private notes, kept between sessions.",
+    parametersJsonSchema: {
+      type: 'object',
+      properties: {
+        topic: { type: 'string', description: 'Short heading the note belongs under, such as "Company tiers", "How to talk to me" or "Interests".' },
+        note: { type: 'string', description: 'The fact, as one plain sentence.' },
+      },
+      required: ['topic', 'note'],
+    },
+  },
+  {
+    name: 'forget',
+    description: 'Remove notes from the private notes. Every note containing the given text is removed.',
+    parametersJsonSchema: {
+      type: 'object',
+      properties: { text: { type: 'string', description: 'A word or phrase that appears in the notes to remove, such as a company name.' } },
+      required: ['text'],
+    },
+  },
+  {
     name: 'mute',
     description: 'Mute: stop talking, typing, and acting until the developer says "unmute". Call when they say "mute" or "mute mode".',
     parametersJsonSchema: { type: 'object', properties: {} },
@@ -137,6 +164,8 @@ export interface GeminiHandlers {
   interrupted(): void;
   transcript(role: 'user' | 'gemini', text: string): void;
   turnComplete(): void;
+  // The private notes to hand Gemini when a connection starts.
+  notes(): string;
   // Runs a tool Gemini asked for and resolves with what to tell it.
   toolCall(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>>;
 }
@@ -195,7 +224,7 @@ export class GeminiLive {
         model: MODEL,
         config: {
           responseModalities: [Modality.AUDIO],
-          systemInstruction: SYSTEM_PROMPT,
+          systemInstruction: `${SYSTEM_PROMPT}\n\nYour private notes about the developer:\n${this.on.notes() || '(none yet)'}`,
           tools: [{ functionDeclarations: TOOLS }],
           inputAudioTranscription: {},
           outputAudioTranscription: {},

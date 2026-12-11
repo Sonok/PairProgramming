@@ -140,6 +140,28 @@ In every mode:
   your everyday Chrome. If a site needs a login, log in by hand in that window
   once and it is remembered. Claude is told never to type passwords.
 
+## Memory
+
+The agent keeps private notes about you between sessions, in `memory.md` in this
+folder. Git ignores that file, so it is never committed or pushed.
+
+- **Teach it by talking.** "Remember that I like short, fast answers." "Remember
+  Stripe is tier one." It also saves lasting things you mention about yourself
+  without the word "remember". The Claude panel shows each note as it is saved.
+- **Correct it by talking.** "Move Oracle to tier two." "Forget what I said about
+  chess."
+- **Or edit the file.** It is plain Markdown: `## Topic` headings with one note
+  per bullet. `memory.example.md` shows the layout. Changes take effect the next
+  time you click Start.
+
+Good things to put there: how you like to be spoken to (pace, length, tone),
+rankings you use such as tier lists of companies, and your interests.
+
+The file stays on your machine, but its contents are sent to Gemini as part of
+the instructions at the start of every session, since that is how it knows them.
+Don't put passwords or anything you wouldn't say to it out loud. Notes are not
+saved while you are muted or in typing mode.
+
 ## Choosing where Claude writes
 
 Say where you want the work to happen, and Gemini moves Claude there:
@@ -181,6 +203,7 @@ for it, including what it sees on your screen.
 | `server/claude.ts` | Runs tasks in Claude Code through the Agent SDK. Defines the two workers and what each is allowed to do. |
 | `server/typing.ts` | Sends keystrokes to the frontmost app: typing, backspace, and Return. |
 | `server/dictation.ts` | Typing mode: types your words as they arrive and handles "send it", "scratch that", and "clean it up". |
+| `server/memory.ts` | Reads and updates `memory.md`, the agent's private notes about you. |
 | `server/workspace.ts` | Tracks the folder Claude writes in, and checks a folder chosen by voice. |
 | `server/browser.ts` | Starts the Chrome window for chrome mode (through Playwright) and keeps it open between tasks. |
 | `public/app.js` | Captures the mic and screen, plays Gemini's audio, and draws the transcript. |
@@ -194,6 +217,7 @@ The API key stays in the server process. The browser never sees it.
 | --- | --- | --- |
 | `GEMINI_API_KEY` | none | Required. |
 | `WORKSPACE_DIR` | `./workspace` | The folder Claude writes in at startup, until you choose another by voice. |
+| `MEMORY_FILE` | `./memory.md` | Where the agent's notes about you are kept. |
 | `PORT` | `3210` | Port for the local page. The Chrome window's control port is this plus one. |
 | `DEBUG` | off | Set to anything to log every raw message from Gemini. |
 

@@ -4,3 +4,4 @@ workspace
 .browser-profile
 .playwright-mcp
 .server.log
+memory.md

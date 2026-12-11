@@ -7,6 +7,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { browserUrl, stopBrowser } from './browser.ts';
 import { browserConfig, ClaudeWorker, typistConfig, writerConfig } from './claude.ts';
 import { Dictation } from './dictation.ts';
+import { forget, memoryFile, readMemory, remember } from './memory.ts';
 import { GeminiLive, MODEL } from './gemini.ts';
 import { chooseFolder, currentFolder } from './workspace.ts';
 
@@ -124,6 +125,16 @@ wss.on('connection', (ws: WebSocket) => {
     }
     // Dictation is addressed to the app in front, not to Claude here, however much it sounds like a task.
     if (mode === 'typing') return { output: 'Ignored: in typing mode the developer is dictating. Say nothing.' };
+    if (name === 'remember') {
+      const saved = remember(String(args.topic ?? ''), String(args.note ?? ''));
+      send({ type: 'claude', agent: 'memory', kind: 'step', text: `Remembered — ${saved}` });
+      return { output: 'Saved.' };
+    }
+    if (name === 'forget') {
+      const removed = forget(String(args.text ?? ''));
+      for (const note of removed) send({ type: 'claude', agent: 'memory', kind: 'step', text: `Forgot — ${note}` });
+      return { output: removed.length ? `Removed ${removed.length} note(s).` : 'No note mentions that.' };
+    }
     const worker = name === 'write_with_claude' ? writer : name === 'use_browser' ? browser : undefined;
     if (!worker) return { error: `Unknown tool: ${name}` };
     if (typeof args.task !== 'string' || !args.task.trim()) return { error: 'No task was given.' };
@@ -169,6 +180,7 @@ wss.on('connection', (ws: WebSocket) => {
           if (mode === 'typing' && role === 'user') dictation.hear(text);
         },
         turnComplete: () => send({ type: 'turnComplete' }),
+        notes: readMemory,
         toolCall,
       });
       send({ type: 'workspace', path: currentFolder() });
@@ -187,6 +199,7 @@ wss.on('connection', (ws: WebSocket) => {
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`Voice pair programmer: http://localhost:${PORT}  (model: ${MODEL})`);
   console.log(`Claude writes in: ${currentFolder()}`);
+  console.log(`Memory file: ${memoryFile()}`);
   if (!process.env.GEMINI_API_KEY) console.warn('WARNING: GEMINI_API_KEY is not set. Copy .env.example to .env and add your key.');
   if (process.env.ANTHROPIC_API_KEY) {
     console.warn('WARNING: ANTHROPIC_API_KEY is set in your environment. Claude Code would bill the API instead of your subscription. Unset it and restart.');
