@@ -4,9 +4,11 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { applicantFile, applicationTask } from './apply.ts';
 import { browserUrl, stopBrowser } from './browser.ts';
 import { browserConfig, ClaudeWorker, typistConfig, writerConfig } from './claude.ts';
 import { Dictation } from './dictation.ts';
+import { forget, memoryFile, readMemory, remember } from './memory.ts';
 import { GeminiLive, MODEL } from './gemini.ts';
 import { chooseFolder, currentFolder } from './workspace.ts';
 
@@ -45,6 +47,16 @@ wss.on('connection', (ws: WebSocket) => {
   let gemini: GeminiLive | undefined;
   let lastFrame: { jpeg: Buffer; at: number } | undefined; // latest look at the shared screen
   let mode = 'talk';
+  // Muted: Gemini's voice is dropped, nothing is typed, and no tool runs except unmute.
+  // Muting by voice keeps the mic open so "unmute" can be heard; the page's Mute button
+  // also stops the mic in the browser, and then only the button can unmute.
+  let muted = false;
+  let heardWhileMuted = ''; // the developer's words since muting, watched for "unmute"
+  const setMuted = (value: boolean) => {
+    muted = value;
+    heardWhileMuted = '';
+    send({ type: 'muted', muted });
+  };
   const dictation = new Dictation((kind, text) => send({ type: 'claude', agent: 'typing', kind, text }));
   // 'files' and 'browser' say which panel line the page should draw.
   const writer = new ClaudeWorker(writerConfig(currentFolder()), (kind, text) => send({ type: 'claude', agent: 'files', kind, text }));
@@ -75,6 +87,15 @@ wss.on('connection', (ws: WebSocket) => {
   };
 
   const runTool = async (name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    // Unmuting is decided from the developer's own words (see the transcript handler), never
+    // on Gemini's say-so: while muted it must not be able to let itself back in.
+    if (name === 'unmute') return { output: muted ? 'Ignored: the developer has not said unmute.' : `Unmuted. Still in ${mode} mode.` };
+    if (muted) return { output: 'Ignored: muted. Say nothing until the developer says unmute.' };
+    if (name === 'mute') {
+      if (mode === 'typing') await dictation.pause();
+      setMuted(true);
+      return { output: 'Muted. Say nothing and do nothing until the developer says unmute.' };
+    }
     if (name === 'set_mode') {
       if (!['talk', 'agent', 'chrome', 'typing'].includes(args.mode as string)) return { error: 'Unknown mode.' };
       if (mode === 'typing') await dictation.leave();
@@ -105,6 +126,22 @@ wss.on('connection', (ws: WebSocket) => {
     }
     // Dictation is addressed to the app in front, not to Claude here, however much it sounds like a task.
     if (mode === 'typing') return { output: 'Ignored: in typing mode the developer is dictating. Say nothing.' };
+    if (name === 'remember') {
+      const saved = remember(String(args.topic ?? ''), String(args.note ?? ''));
+      send({ type: 'claude', agent: 'memory', kind: 'step', text: `Remembered — ${saved}` });
+      return { output: 'Saved.' };
+    }
+    if (name === 'forget') {
+      const removed = forget(String(args.text ?? ''));
+      for (const note of removed) send({ type: 'claude', agent: 'memory', kind: 'step', text: `Forgot — ${note}` });
+      return { output: removed.length ? `Removed ${removed.length} note(s).` : 'No note mentions that.' };
+    }
+    if (name === 'fill_application') {
+      if (browser.busy) return { error: 'Claude is still working in the browser. Wait for it, or stop it first.' };
+      const site = typeof args.site === 'string' && args.site.trim() ? args.site.trim() : undefined;
+      const extra = typeof args.notes === 'string' && args.notes.trim() ? args.notes.trim() : undefined;
+      return { output: await browser.run(applicationTask(site, extra), undefined, `Fill out the job application${site ? ` at ${site}` : ' that is open'}`) };
+    }
     const worker = name === 'write_with_claude' ? writer : name === 'use_browser' ? browser : undefined;
     if (!worker) return { error: `Unknown tool: ${name}` };
     if (typeof args.task !== 'string' || !args.task.trim()) return { error: 'No task was given.' };
@@ -115,26 +152,42 @@ wss.on('connection', (ws: WebSocket) => {
   ws.on('message', (data: Buffer, isBinary: boolean) => {
     if (isBinary) {
       if (data[0] === TAG_AUDIO) gemini?.sendAudio(data.subarray(1));
-      else if (data[0] === TAG_VIDEO) {
+      else if (data[0] === TAG_VIDEO && !muted) {
         gemini?.sendVideo(data.subarray(1));
         lastFrame = { jpeg: Buffer.from(data.subarray(1)), at: Date.now() };
       }
       return;
     }
     const msg = JSON.parse(data.toString());
+    if (msg.type === 'mute') {
+      // The page's Mute button. Gemini could not hear this, so it is told.
+      const wasMuted = muted;
+      setMuted(!!msg.muted);
+      if (wasMuted && !muted) gemini?.tell('(Note from the app: the developer clicked Unmute. You are no longer muted. Say "I\'m back".)');
+      return;
+    }
     if (msg.type === 'start' && !gemini) {
       const apiKey = process.env.GEMINI_API_KEY;
       if (!apiKey) return send({ type: 'status', state: 'closed', detail: 'GEMINI_API_KEY is missing. Add it to .env and restart.' });
       gemini = new GeminiLive(apiKey, {
         status: (state, detail) => send({ type: 'status', state, detail }),
         // In typing mode Gemini stays quiet, and your words are typed as you say them.
-        audio: (pcm) => mode !== 'typing' && ws.readyState === ws.OPEN && ws.send(pcm),
+        audio: (pcm) => mode !== 'typing' && !muted && ws.readyState === ws.OPEN && ws.send(pcm),
         interrupted: () => send({ type: 'interrupted' }),
         transcript: (role, text) => {
+          if (muted) {
+            if (role !== 'user') return;
+            heardWhileMuted = (heardWhileMuted + text).slice(-200);
+            if (!/\bun[\s-]?mute/i.test(heardWhileMuted)) return;
+            setMuted(false);
+            gemini?.tell('(Note from the app: the developer said unmute. You are no longer muted. Say "I\'m back".)');
+            return;
+          }
           send({ type: 'transcript', role, text });
           if (mode === 'typing' && role === 'user') dictation.hear(text);
         },
         turnComplete: () => send({ type: 'turnComplete' }),
+        notes: readMemory,
         toolCall,
       });
       send({ type: 'workspace', path: currentFolder() });
@@ -153,6 +206,8 @@ wss.on('connection', (ws: WebSocket) => {
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`Voice pair programmer: http://localhost:${PORT}  (model: ${MODEL})`);
   console.log(`Claude writes in: ${currentFolder()}`);
+  console.log(`Memory file: ${memoryFile()}`);
+  console.log(`Applicant details: ${applicantFile()}`);
   if (!process.env.GEMINI_API_KEY) console.warn('WARNING: GEMINI_API_KEY is not set. Copy .env.example to .env and add your key.');
   if (process.env.ANTHROPIC_API_KEY) {
     console.warn('WARNING: ANTHROPIC_API_KEY is set in your environment. Claude Code would bill the API instead of your subscription. Unset it and restart.');

@@ -7,6 +7,7 @@ const COMMANDS = {
   send: /\s*\b(please\s+)?(send( it| that)?|submit( it| that)?|enter|press enter|hit enter|run it)\W*$/i,
   clear: /\s*\b(scratch that|clear( it| that| the line)?|delete( it| that)|start over)\W*$/i,
   polish: /\s*\b(clean( it| that)? up|polish( it| that)?|fix( it| that)? up|autocomplete|finish( it| that)?)\W*$/i,
+  mute: /\s*\bmute( mode)?\W*$/i,
   mode: /\s*\b(talk|agent|chrome|typing|terminal) mode\W*$/i,
 };
 
@@ -60,6 +61,11 @@ export class Dictation {
     await backspace(this.line.length);
     this.line = better + since;
     await typeText(this.line);
+  }
+
+  // Called on "mute": removes that word from the line. The line itself is kept for after unmuting.
+  async pause() {
+    await this.unsay('mute');
   }
 
   // Called when the mode changes by voice: removes the words "talk mode" and forgets the line.

@@ -99,12 +99,13 @@ export class ClaudeWorker {
   }
 
   // Runs one task and returns Claude's final reply. Throws if it fails or is stopped.
-  // A screenshot (JPEG) can be sent along for Claude to look at.
-  async run(task: string, screenshot?: Buffer): Promise<string> {
+  // A screenshot (JPEG) can be sent along for Claude to look at. `shown` is what the
+  // page displays for the task, when the task itself is long or holds private details.
+  async run(task: string, screenshot?: Buffer, shown = task): Promise<string> {
     if (this.abort) throw new Error('Claude is still working on the previous task.');
     const abort = (this.abort = new AbortController());
     const { config } = this;
-    this.onEvent('start', task);
+    this.onEvent('start', shown);
     try {
       const run = query({
         prompt: screenshot ? withImage(task, screenshot) : task,

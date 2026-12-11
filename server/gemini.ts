@@ -26,12 +26,21 @@ Getting things done:
 - write_with_claude: for anything to be written, added, changed, fixed, or finished in the developer's files.
 - press_enter, clear_prompt, polish_prompt: only used in typing mode, described below.
 - use_browser: for anything in a web browser: opening sites, searching, clicking, reading a page, filling in forms, or typing a prompt into a web app.
+- fill_application: when the developer asks to fill out, fill in, or apply to a job application ("fill this out", "fill out this application", "apply to this one"). It fills the form from their saved details and never submits. If they name a web address, or you can read the application's address on their shared screen, pass it as site; otherwise leave site out and the form already open in Claude's Chrome window is used. Do not put their details in the call. If they give an answer for next time ("I don't need sponsorship"), also call remember with topic "Job application answers".
 - Claude cannot hear this conversation or see the screen. Put everything it needs in the task: which file or site, what is there now if you can see it, and exactly what the developer wants.
 - After calling one of these, say in a few words that Claude is on it. Do not wait in silence and do not claim the work is done.
 - When the result arrives, tell the developer what happened in one sentence.
 - write_with_claude works inside one folder. When the developer says where to work ("work on my desktop", "use the notes folder in documents", "make a new folder on the desktop called demo"), call set_folder first, then hand over the task. Give the folder relative to their home folder, like "Desktop/demo".
 - If the developer says to stop or cancel, call stop_claude.
 - Do not call these for questions you can answer by talking.
+
+Memory. You keep private notes about the developer between sessions; they are at the end of these instructions. Follow them: talk at the pace and in the style they ask for, use their tier lists and rankings the way they do, and bring up their interests when it fits.
+- When the developer says "remember ...", or tells you something lasting about themselves (a preference, a ranking such as "that company is tier one", an interest, how they want to be spoken to), call remember. Give a short topic, reusing an existing heading from the notes when one fits, and the note as one plain sentence.
+- When they say to forget something, or a new fact replaces an old one (a company moves tiers), call forget for the old note, then remember for the new one.
+- Do not save passing remarks, things about the current task, or secrets such as passwords and keys.
+- Confirm in two or three words. Do not read the notes back unless asked.
+
+Mute. When the developer says "mute" or "mute mode", call mute. While muted, nothing you hear is for you: do not speak, do not answer, and do not call any tool, whatever is said. The app listens for the word "unmute" itself and will tell you when you are unmuted; until it does, stay silent. Muting does not change the mode.
 
 Modes. The developer switches by saying the mode's name. Call set_mode the moment you hear one, then confirm in three words or fewer.
 - "agent mode": every request is a task for write_with_claude. Hand it over without asking for confirmation.
@@ -73,6 +82,19 @@ const TOOLS: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'fill_application',
+    description:
+      "Have Claude fill out a job application in its Chrome window from the developer's saved details and resume. It fills every field it can, attaches the resume, and stops before submitting. Takes a few minutes. The result lists what was left empty.",
+    behavior: Behavior.NON_BLOCKING,
+    parametersJsonSchema: {
+      type: 'object',
+      properties: {
+        site: { type: 'string', description: 'Web address of the application, if known. Leave out to use the form already open in the Chrome window.' },
+        notes: { type: 'string', description: 'Anything the developer said about this application in particular, such as the role or an answer to give.' },
+      },
+    },
+  },
+  {
     name: 'press_enter',
     description: 'Typing mode: press Return to send what was dictated. Only when the developer says to send, submit, or press enter.',
     parametersJsonSchema: { type: 'object', properties: {} },
@@ -111,6 +133,37 @@ const TOOLS: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'remember',
+    description: "Save a lasting fact or preference about the developer to their private notes, kept between sessions.",
+    parametersJsonSchema: {
+      type: 'object',
+      properties: {
+        topic: { type: 'string', description: 'Short heading the note belongs under, such as "Company tiers", "How to talk to me" or "Interests".' },
+        note: { type: 'string', description: 'The fact, as one plain sentence.' },
+      },
+      required: ['topic', 'note'],
+    },
+  },
+  {
+    name: 'forget',
+    description: 'Remove notes from the private notes. Every note containing the given text is removed.',
+    parametersJsonSchema: {
+      type: 'object',
+      properties: { text: { type: 'string', description: 'A word or phrase that appears in the notes to remove, such as a company name.' } },
+      required: ['text'],
+    },
+  },
+  {
+    name: 'mute',
+    description: 'Mute: stop talking, typing, and acting until the developer says "unmute". Call when they say "mute" or "mute mode".',
+    parametersJsonSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'unmute',
+    description: 'Undo mute. Only works after the developer has actually said "unmute".',
+    parametersJsonSchema: { type: 'object', properties: {} },
+  },
+  {
     name: 'stop_claude',
     description: 'Stop whatever Claude is working on right now, in files or in the browser.',
     parametersJsonSchema: { type: 'object', properties: {} },
@@ -125,6 +178,8 @@ export interface GeminiHandlers {
   interrupted(): void;
   transcript(role: 'user' | 'gemini', text: string): void;
   turnComplete(): void;
+  // The private notes to hand Gemini when a connection starts.
+  notes(): string;
   // Runs a tool Gemini asked for and resolves with what to tell it.
   toolCall(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>>;
 }
@@ -154,6 +209,11 @@ export class GeminiLive {
     this.session = undefined;
   }
 
+  // Passes Gemini a note in text, for things it could not have heard.
+  tell(note: string) {
+    this.session?.sendClientContent({ turns: [{ role: 'user', parts: [{ text: note }] }], turnComplete: true });
+  }
+
   sendAudio(pcm16k: Buffer) {
     this.session?.sendRealtimeInput({
       audio: { data: pcm16k.toString('base64'), mimeType: 'audio/pcm;rate=16000' },
@@ -178,7 +238,7 @@ export class GeminiLive {
         model: MODEL,
         config: {
           responseModalities: [Modality.AUDIO],
-          systemInstruction: SYSTEM_PROMPT,
+          systemInstruction: `${SYSTEM_PROMPT}\n\nYour private notes about the developer:\n${this.on.notes() || '(none yet)'}`,
           tools: [{ functionDeclarations: TOOLS }],
           inputAudioTranscription: {},
           outputAudioTranscription: {},

@@ -40,10 +40,33 @@ WORKSPACE_DIR=/path/to/your/project
 ## Run
 
 ```sh
-npm run dev
+bin/pair
 ```
 
-Then open <http://localhost:3210>.
+This starts the server in the background if it isn't already running (picking
+Node 22 through nvm) and opens <http://localhost:3210>. Run it again any time
+to get the page back.
+
+| Command | What it does |
+| --- | --- |
+| `bin/pair` | Start if needed, then open the page. |
+| `bin/pair stop` | Stop the server. |
+| `bin/pair restart` | Stop, then start. Use this after changing code or `.env`. |
+| `bin/pair status` | Say whether it is running. |
+| `bin/pair logs` | Follow the server log (`.server.log`). |
+
+To launch it from any folder, add an alias to `~/.zshrc`, with the path to
+your copy:
+
+```sh
+alias pair="/path/to/PairProgramming/bin/pair"
+```
+
+`npm run dev` still works if you want the server in the foreground.
+
+Typing mode sends keystrokes as the app you launched from. If you start the
+server from a different terminal app than before, macOS may ask for the
+Accessibility permission again for that app.
 
 1. Click **Start** and allow the microphone.
 2. Wait for the pill at the top right to say **Connected**, then talk.
@@ -90,6 +113,21 @@ Typing mode needs two things:
 
 Sharing your screen is optional here; it only helps "clean it up".
 
+### Mute
+
+Mute pauses everything without ending the session: Gemini stops talking, nothing
+is typed, no tasks are started, and screen frames stop being sent. The mode you
+were in is kept for when you unmute.
+
+- **By voice:** say "mute", and later "unmute". The microphone stays on while
+  muted this way, because that is the only way "unmute" can be heard. Audio still
+  goes to Gemini; it is told to ignore it, and the server refuses to act on it.
+- **By button:** click **Mute** on the page. This also stops the microphone from
+  leaving your browser, so nothing is heard at all. Click **Unmute** to come
+  back; saying "unmute" can't work here.
+
+Clicking **Unmute** also ends a mute that was started by voice.
+
 In every mode:
 
 - Gemini keeps talking with you while Claude works, then tells you the outcome.
@@ -101,6 +139,50 @@ In every mode:
 - The Chrome window uses its own profile (the `.browser-profile/` folder), not
   your everyday Chrome. If a site needs a login, log in by hand in that window
   once and it is remembered. Claude is told never to type passwords.
+
+## Memory
+
+The agent keeps private notes about you between sessions, in `memory.md` in this
+folder. Git ignores that file, so it is never committed or pushed.
+
+- **Teach it by talking.** "Remember that I like short, fast answers." "Remember
+  Stripe is tier one." It also saves lasting things you mention about yourself
+  without the word "remember". The Claude panel shows each note as it is saved.
+- **Correct it by talking.** "Move Oracle to tier two." "Forget what I said about
+  chess."
+- **Or edit the file.** It is plain Markdown: `## Topic` headings with one note
+  per bullet. `memory.example.md` shows the layout. Changes take effect the next
+  time you click Start.
+
+Good things to put there: how you like to be spoken to (pace, length, tone),
+rankings you use such as tier lists of companies, and your interests.
+
+The file stays on your machine, but its contents are sent to Gemini as part of
+the instructions at the start of every session, since that is how it knows them.
+Don't put passwords or anything you wouldn't say to it out loud. Notes are not
+saved while you are muted or in typing mode.
+
+## Filling out job applications
+
+Say **"fill out this application"** and Claude fills in the form for you, attaches
+your resume, and stops before the submit button. You look it over and submit it
+yourself.
+
+1. One-time setup: copy `applicant.example.md` to `applicant.md` and fill it in
+   (contact details, answers to the usual questions, your resume as text). Put your
+   resume PDF in the `uploads/` folder. Both are kept out of git.
+2. Get the application into Claude's Chrome window. Either say "open" and the
+   address, or say "chrome mode, open google" once to bring the window up and then
+   browse to the application yourself in that window. Log in by hand if the site
+   needs an account. Claude cannot see or control your everyday Chrome.
+3. Say "fill out this application". With your screen shared you can also just say
+   it while the posting's address is visible, and Gemini passes the address along.
+
+Claude only uses facts from `applicant.md` and the agent's notes. Anything it does
+not know (sponsorship, salary, the voluntary questions, a missing address) it leaves
+empty and tells you about. Say "remember I don't need sponsorship" and it is used
+next time. Open questions like "why do you want to work here" get a short answer
+written from your real experience; read those before you submit.
 
 ## Choosing where Claude writes
 
@@ -143,7 +225,9 @@ for it, including what it sees on your screen.
 | `server/claude.ts` | Runs tasks in Claude Code through the Agent SDK. Defines the two workers and what each is allowed to do. |
 | `server/typing.ts` | Sends keystrokes to the frontmost app: typing, backspace, and Return. |
 | `server/dictation.ts` | Typing mode: types your words as they arrive and handles "send it", "scratch that", and "clean it up". |
+| `server/memory.ts` | Reads and updates `memory.md`, the agent's private notes about you. |
 | `server/workspace.ts` | Tracks the folder Claude writes in, and checks a folder chosen by voice. |
+| `server/apply.ts` | Builds the job-application task from `applicant.md`, your notes, and the files in `uploads/`. |
 | `server/browser.ts` | Starts the Chrome window for chrome mode (through Playwright) and keeps it open between tasks. |
 | `public/app.js` | Captures the mic and screen, plays Gemini's audio, and draws the transcript. |
 | `public/worklets/` | Audio code that downsamples the mic and plays back Gemini's voice. |
@@ -156,6 +240,8 @@ The API key stays in the server process. The browser never sees it.
 | --- | --- | --- |
 | `GEMINI_API_KEY` | none | Required. |
 | `WORKSPACE_DIR` | `./workspace` | The folder Claude writes in at startup, until you choose another by voice. |
+| `MEMORY_FILE` | `./memory.md` | Where the agent's notes about you are kept. |
+| `APPLICANT_FILE` | `./applicant.md` | Your details for job applications. |
 | `PORT` | `3210` | Port for the local page. The Chrome window's control port is this plus one. |
 | `DEBUG` | off | Set to anything to log every raw message from Gemini. |
 
