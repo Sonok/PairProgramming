@@ -186,7 +186,7 @@ function setStatus(state) {
 
 function setMode(mode) {
   $('mode').dataset.mode = mode;
-  $('mode').textContent = { talk: 'Talk mode', agent: 'Agent mode', chrome: 'Chrome mode', terminal: 'Terminal mode' }[mode];
+  $('mode').textContent = { talk: 'Talk mode', agent: 'Agent mode', chrome: 'Chrome mode', typing: 'Typing mode' }[mode];
 }
 
 function showDetail(text) {

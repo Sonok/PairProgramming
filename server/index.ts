@@ -76,8 +76,8 @@ wss.on('connection', (ws: WebSocket) => {
 
   const runTool = async (name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
     if (name === 'set_mode') {
-      if (!['talk', 'agent', 'chrome', 'terminal'].includes(args.mode as string)) return { error: 'Unknown mode.' };
-      if (mode === 'terminal') await dictation.leave();
+      if (!['talk', 'agent', 'chrome', 'typing'].includes(args.mode as string)) return { error: 'Unknown mode.' };
+      if (mode === 'typing') await dictation.leave();
       mode = args.mode as string;
       send({ type: 'mode', mode });
       return { output: `Now in ${args.mode} mode.` };
@@ -103,8 +103,8 @@ wss.on('connection', (ws: WebSocket) => {
       await dictation.clear();
       return { output: 'Cleared.' };
     }
-    // Dictation is addressed to the terminal, not to Claude here, however much it sounds like a task.
-    if (mode === 'terminal') return { output: 'Ignored: in terminal mode the developer is dictating. Say nothing.' };
+    // Dictation is addressed to the app in front, not to Claude here, however much it sounds like a task.
+    if (mode === 'typing') return { output: 'Ignored: in typing mode the developer is dictating. Say nothing.' };
     const worker = name === 'write_with_claude' ? writer : name === 'use_browser' ? browser : undefined;
     if (!worker) return { error: `Unknown tool: ${name}` };
     if (typeof args.task !== 'string' || !args.task.trim()) return { error: 'No task was given.' };
@@ -127,12 +127,12 @@ wss.on('connection', (ws: WebSocket) => {
       if (!apiKey) return send({ type: 'status', state: 'closed', detail: 'GEMINI_API_KEY is missing. Add it to .env and restart.' });
       gemini = new GeminiLive(apiKey, {
         status: (state, detail) => send({ type: 'status', state, detail }),
-        // In terminal mode Gemini stays quiet, and your words are typed as you say them.
-        audio: (pcm) => mode !== 'terminal' && ws.readyState === ws.OPEN && ws.send(pcm),
+        // In typing mode Gemini stays quiet, and your words are typed as you say them.
+        audio: (pcm) => mode !== 'typing' && ws.readyState === ws.OPEN && ws.send(pcm),
         interrupted: () => send({ type: 'interrupted' }),
         transcript: (role, text) => {
           send({ type: 'transcript', role, text });
-          if (mode === 'terminal' && role === 'user') dictation.hear(text);
+          if (mode === 'typing' && role === 'user') dictation.hear(text);
         },
         turnComplete: () => send({ type: 'turnComplete' }),
         toolCall,

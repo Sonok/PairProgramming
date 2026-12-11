@@ -1,5 +1,5 @@
 // Types into whatever app is in front, as if from your keyboard. This is how
-// terminal mode writes your prompt while you talk. macOS only.
+// typing mode writes for you while you talk. macOS only.
 import { execFile } from 'node:child_process';
 
 // Each script does one thing in the frontmost app and returns that app's name.

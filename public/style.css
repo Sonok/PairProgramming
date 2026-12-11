@@ -42,7 +42,7 @@ h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: 
   color: var(--muted);
 }
 .pills { display: flex; gap: 8px; }
-.pill[data-mode="agent"], .pill[data-mode="chrome"], .pill[data-mode="terminal"] { color: var(--bg); background: var(--accent); border-color: var(--accent); }
+.pill[data-mode="agent"], .pill[data-mode="chrome"], .pill[data-mode="typing"] { color: var(--bg); background: var(--accent); border-color: var(--accent); }
 .pill[data-state="connected"] { color: var(--accent); border-color: var(--accent); }
 .pill[data-state="connecting"], .pill[data-state="reconnecting"] { color: var(--warn); border-color: var(--warn); }
 .pill[data-state="closed"] { color: var(--bad); border-color: var(--bad); }

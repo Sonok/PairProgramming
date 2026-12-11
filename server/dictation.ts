@@ -1,4 +1,4 @@
-// Terminal mode: what you say is typed at the cursor as you say it. This keeps
+// Typing mode: what you say is typed at the cursor as you say it, in any app. This keeps
 // track of what has been typed so it can be cleaned up, cleared, or sent.
 import { backspace, pressReturn, typeText } from './typing.ts';
 
@@ -7,7 +7,7 @@ const COMMANDS = {
   send: /\s*\b(please\s+)?(send( it| that)?|submit( it| that)?|enter|press enter|hit enter|run it)\W*$/i,
   clear: /\s*\b(scratch that|clear( it| that| the line)?|delete( it| that)|start over)\W*$/i,
   polish: /\s*\b(clean( it| that)? up|polish( it| that)?|fix( it| that)? up|autocomplete|finish( it| that)?)\W*$/i,
-  mode: /\s*\b(talk|agent|chrome|terminal) mode\W*$/i,
+  mode: /\s*\b(talk|agent|chrome|typing|terminal) mode\W*$/i,
 };
 
 export class Dictation {
