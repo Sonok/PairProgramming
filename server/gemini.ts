@@ -1,9 +1,11 @@
 // One Gemini Live session: connects, relays audio, runs tool calls, and reconnects on its own.
 import {
   Behavior,
+  EndSensitivity,
   FunctionResponseScheduling,
   GoogleGenAI,
   Modality,
+  StartSensitivity,
   type FunctionCall,
   type FunctionDeclaration,
   type LiveServerMessage,
@@ -11,7 +13,8 @@ import {
 } from '@google/genai';
 import { ENGLISH, type Language } from './commands.ts';
 
-export const MODEL = 'gemini-3.8-live';
+// Read when a session connects, because .env is loaded after this file is imported.
+export const model = () => process.env.GEMINI_MODEL || 'gemini-4-live';
 
 const SYSTEM_PROMPT = `You are a concise, friendly pair programmer talking with a developer by voice.
 
@@ -19,7 +22,7 @@ Rules:
 - Keep spoken replies short: one or two sentences unless asked for more.
 - Don't repeat back what the developer said.
 - If you didn't clearly hear something, ask instead of guessing.
-- The developer can share their screen. When they do, you get it as video frames, about one per second. Use what you see to answer, and refer to code, files, and errors by what is on screen.
+- The developer can share their screen. When they do, you get it as video frames, sent whenever the screen changes; the latest frame is what is on their screen now. Use what you see to answer, and refer to code, files, and errors by what is on screen.
 - If nothing is shared, or the text is too small to read, say so instead of guessing.
 
 Getting things done:
@@ -252,12 +255,22 @@ export class GeminiLive {
 
     try {
       const session = await this.ai.live.connect({
-        model: MODEL,
+        model: model(),
         config: {
           responseModalities: [Modality.AUDIO],
           systemInstruction: `${SYSTEM_PROMPT}\n\n${languageRule(this.language)}\n\nYour private notes about the developer:\n${this.on.notes() || '(none yet)'}`,
           speechConfig: { languageCode: this.language.code },
           tools: [{ functionDeclarations: TOOLS }],
+          // How soon a pause counts as the end of your turn (the defaults wait about a second),
+          // and how readily a sound counts as you starting to talk (low, so that background
+          // noise does not interrupt Gemini or start a turn).
+          realtimeInputConfig: {
+            automaticActivityDetection: {
+              startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_LOW,
+              endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_HIGH,
+              silenceDurationMs: 350,
+            },
+          },
           inputAudioTranscription: { languageCodes: [this.language.code] }, // without this it guesses, and guesses other languages
           outputAudioTranscription: {},
           // Without these two, audio+video sessions end after about 2 minutes

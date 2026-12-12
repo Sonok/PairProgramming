@@ -10,7 +10,7 @@ import { browserConfig, ClaudeWorker, typistConfig, writerConfig } from './claud
 import { COMMAND, findCommand, type Command, type Language, type Mode } from './commands.ts';
 import { Dictation } from './dictation.ts';
 import { forget, memoryFile, readMemory, remember } from './memory.ts';
-import { GeminiLive, MODEL } from './gemini.ts';
+import { GeminiLive, model } from './gemini.ts';
 import { chooseFolder, currentFolder } from './workspace.ts';
 
 if (Number(process.versions.node.split('.')[0]) < 22) {
@@ -30,7 +30,6 @@ const ORIGINS = [`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`];
 // Tags on binary messages from the browser
 const TAG_AUDIO = 1; // 16 kHz PCM from the mic
 const TAG_VIDEO = 2; // one JPEG frame of the shared screen
-const FRAME_FRESH_MS = 5000; // a shared-screen frame older than this is not shown to the typist
 
 const app = express();
 app.use(express.static(path.join(import.meta.dirname, '..', 'public')));
@@ -46,7 +45,9 @@ const wss = new WebSocketServer({
 wss.on('connection', (ws: WebSocket) => {
   const send = (msg: object) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
   let gemini: GeminiLive | undefined;
-  let lastFrame: { jpeg: Buffer; at: number } | undefined; // latest look at the shared screen
+  // The latest look at the shared screen. The page sends one only when the screen changes,
+  // and says when sharing stops.
+  let lastFrame: Buffer | undefined;
   let mode: Mode = 'talk';
   let heard = ''; // the developer's latest words, watched for "computer" commands
   // Typing mode was just started by a command: the tail of the command ("mode", a full stop) is not dictation.
@@ -73,8 +74,7 @@ wss.on('connection', (ws: WebSocket) => {
 
   // "Clean it up": Claude rewrites what was dictated, looking at the screen if it is shared.
   const polish = async () => {
-    const frame = lastFrame && Date.now() - lastFrame.at < FRAME_FRESH_MS ? lastFrame.jpeg : undefined;
-    await dictation.replace((draft) => typist.run(draft, frame));
+    await dictation.replace((draft) => typist.run(draft, lastFrame));
     return 'Cleaned up. It has not been sent.';
   };
 
@@ -224,11 +224,15 @@ wss.on('connection', (ws: WebSocket) => {
       if (data[0] === TAG_AUDIO) gemini?.sendAudio(data.subarray(1));
       else if (data[0] === TAG_VIDEO && !muted) {
         gemini?.sendVideo(data.subarray(1));
-        lastFrame = { jpeg: Buffer.from(data.subarray(1)), at: Date.now() };
+        lastFrame = Buffer.from(data.subarray(1));
       }
       return;
     }
     const msg = JSON.parse(data.toString());
+    if (msg.type === 'screen') {
+      if (!msg.on) lastFrame = undefined;
+      return;
+    }
     if (msg.type === 'mute') {
       // The page's Mute button. Gemini could not hear this, so it is told.
       const wasMuted = muted;
@@ -280,7 +284,7 @@ wss.on('connection', (ws: WebSocket) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`Voice pair programmer: http://localhost:${PORT}  (model: ${MODEL})`);
+  console.log(`Voice pair programmer: http://localhost:${PORT}  (model: ${model()})`);
   console.log(`Claude writes in: ${currentFolder()}`);
   console.log(`Memory file: ${memoryFile()}`);
   console.log(`Applicant details: ${applicantFile()}`);

@@ -1,8 +1,18 @@
 // Browser side: captures the mic (and optionally the screen), streams them to the
 // local server, and plays Gemini's audio.
+import { createGate } from './gate.js';
+
 const TAG_AUDIO = 1;
 const TAG_VIDEO = 2;
-const FRAME_MS = 1000; // send at most one screen frame per second
+// The screen is sent only when it changes. Gemini needs a second or more to take in each
+// frame, and a question waits behind any frames still queued, so a steady stream of
+// frames of the same page makes every answer late.
+const LOOK_MS = 250; // how often the screen is checked for changes
+const FRAME_GAP_MS = 3000; // at least this long between sent frames
+const FRAME_SETTLE_MS = 600; // the screen must hold still this long before it is sent...
+const FRAME_FORCE_MS = 8000; // ...unless it never holds still (a video, steady typing)
+const CHANGED = 0.1; // how different a thumbnail must be from the sent one (0 to 255, averaged)
+const MOVING = 0.02; // how different from the last look counts as still moving
 const FRAME_MAX = 1280; // longest side of a sent frame, in pixels
 const STATUS_TEXT = {
   idle: 'Not started',
@@ -18,7 +28,13 @@ let running = false;
 let bubble = null; // transcript paragraph currently being filled
 let screenStream, screenVideo; // screenVideo is only used where frames can't be read directly
 let frameBusy = false;
-let lastFrame = 0;
+let lastFrame = 0; // when a frame was last sent
+let lastLook = 0;
+let changedAt = 0; // when the screen last moved
+let shot; // the latest look at the screen, scaled for sending
+let seen, sent; // thumbnails of the latest look and of the frame Gemini has
+let stale = false; // the screen differs from what Gemini has
+let gate = createGate();
 let muted = false; // nothing is spoken, typed, or done while this is on
 let micOff = false; // muted with the button: the mic is not sent at all
 
@@ -63,10 +79,11 @@ async function start() {
   const capture = new AudioWorkletNode(captureCtx, 'pcm-capture');
   capture.port.onmessage = (e) => {
     showLevel(new Int16Array(e.data));
-    if (!micOff) sendBinary(TAG_AUDIO, e.data);
-    // Fallback screen capture is driven from here, not a timer: browsers slow
-    // timers down in background tabs, and this page is usually in the background.
-    if (screenVideo?.videoWidth) sendFrame(screenVideo, screenVideo.videoWidth, screenVideo.videoHeight);
+    for (const chunk of gate(new Int16Array(e.data))) if (!micOff) sendBinary(TAG_AUDIO, chunk.buffer);
+    // Screen sending is driven from here, not a timer: browsers slow timers down
+    // in background tabs, and this page is usually in the background.
+    if (screenVideo?.videoWidth) lookAt(screenVideo, screenVideo.videoWidth, screenVideo.videoHeight);
+    sendFrame();
   };
   captureCtx.createMediaStreamSource(micStream).connect(capture);
 }
@@ -104,7 +121,8 @@ async function startShare() {
   $('share').textContent = 'Stop sharing';
   $('screen').dataset.on = 'true';
   $('sharing').hidden = false;
-  lastFrame = 0;
+  shot = seen = sent = undefined;
+  stale = false;
 
   if (window.MediaStreamTrackProcessor) {
     // Chrome and Edge: read frames straight off the track. Works in a background tab.
@@ -112,7 +130,7 @@ async function startShare() {
     for (;;) {
       const { value: frame, done } = await reader.read();
       if (done) break;
-      await sendFrame(frame, frame.displayWidth, frame.displayHeight);
+      lookAt(frame, frame.displayWidth, frame.displayHeight);
       frame.close();
     }
   } else {
@@ -125,7 +143,8 @@ async function startShare() {
 
 function stopShare() {
   screenStream?.getTracks().forEach((t) => t.stop());
-  screenStream = screenVideo = undefined;
+  if (screenStream && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'screen', on: false }));
+  screenStream = screenVideo = shot = undefined;
   $('share').textContent = 'Share screen';
   $('screen').dataset.on = 'false';
   $('sharing').hidden = true;
@@ -136,25 +155,65 @@ function shareFailed(err) {
   if (err.name !== 'NotAllowedError') showDetail(`Screen sharing failed: ${err.message}`); // NotAllowedError: you cancelled the picker
 }
 
-// Sends one screen frame as a JPEG, unless one was sent less than FRAME_MS ago.
-async function sendFrame(source, width, height) {
+// Takes a look at the screen and works out whether it has changed since Gemini last saw it.
+function lookAt(source, width, height) {
   const now = performance.now();
-  if (frameBusy || now - lastFrame < FRAME_MS) return;
+  if (now - lastLook < LOOK_MS) return;
+  lastLook = now;
+  const scale = Math.min(1, FRAME_MAX / Math.max(width, height));
+  const w = Math.round(width * scale);
+  const h = Math.round(height * scale);
+  if (shot?.width !== w || shot.height !== h) shot = new OffscreenCanvas(w, h);
+  shot.getContext('2d').drawImage(source, 0, 0, w, h);
+
+  const look = thumbnail(shot);
+  if (!seen || difference(look, seen) > MOVING) changedAt = now;
+  seen = look;
+  stale = !sent || difference(look, sent) > CHANGED;
+}
+
+// A small copy of the picture, for comparing. Small changes such as a blinking cursor
+// or a ticking clock barely show in it, so they do not count as a new screen.
+const thumb = new OffscreenCanvas(160, 90).getContext('2d', { willReadFrequently: true });
+function thumbnail(picture) {
+  thumb.drawImage(picture, 0, 0, 160, 90);
+  return thumb.getImageData(0, 0, 160, 90).data;
+}
+
+function difference(a, b) {
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]);
+  return sum / a.length;
+}
+
+// Makes the next look count as new, for when Gemini may have missed the last frame.
+function sendScreenAgain() {
+  sent = undefined;
+  stale = !!shot;
+}
+
+// Sends the latest look as a JPEG, if the screen has changed and has stopped moving.
+async function sendFrame() {
+  if (!shot || !stale || frameBusy || muted) return;
+  const now = performance.now();
+  if (sent) {
+    const waited = now - lastFrame;
+    if (waited < FRAME_GAP_MS) return;
+    if (now - changedAt < FRAME_SETTLE_MS && waited < FRAME_FORCE_MS) return;
+  }
   frameBusy = true;
   lastFrame = now;
+  sent = seen;
+  stale = false;
+  const picture = shot;
   try {
-    const scale = Math.min(1, FRAME_MAX / Math.max(width, height));
-    const w = Math.round(width * scale);
-    const h = Math.round(height * scale);
-    const canvas = new OffscreenCanvas(w, h);
-    canvas.getContext('2d').drawImage(source, 0, 0, w, h);
-    const jpeg = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.7 });
+    const jpeg = await picture.convertToBlob({ type: 'image/jpeg', quality: 0.7 });
     sendBinary(TAG_VIDEO, await jpeg.arrayBuffer());
 
     const preview = $('preview');
     preview.width = 320;
-    preview.height = Math.round((320 * h) / w);
-    preview.getContext('2d').drawImage(canvas, 0, 0, preview.width, preview.height);
+    preview.height = Math.round((320 * picture.height) / picture.width);
+    preview.getContext('2d').drawImage(picture, 0, 0, preview.width, preview.height);
   } finally {
     frameBusy = false;
   }
@@ -173,6 +232,7 @@ function onServerMessage(e) {
   const msg = JSON.parse(e.data);
   if (msg.type === 'status') {
     setStatus(msg.state);
+    if (msg.state === 'connected') sendScreenAgain(); // a new connection may not have the last frame
     if (msg.state === 'closed') fail(new Error(msg.detail || 'Session closed.'));
   } else if (msg.type === 'interrupted') {
     playback.port.postMessage('clear'); // you started talking: cut the voice off now
@@ -204,6 +264,7 @@ function setStatus(state) {
 function setMuted(value) {
   muted = value;
   if (!muted) micOff = false;
+  if (!muted) sendScreenAgain(); // the screen may have changed while muted
   if (muted) playback?.port.postMessage('clear'); // cut off anything being said
   $('mute').textContent = muted ? 'Unmute' : 'Mute';
   $('mute').className = muted ? 'stop' : 'secondary';

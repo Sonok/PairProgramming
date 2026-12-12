@@ -125,7 +125,8 @@ Accessibility permission again for that app.
 1. Click **Start** and allow the microphone.
 2. Wait for the pill at the top right to say **Connected**, then talk.
 3. Click **Share screen** to let Gemini see a window or your whole screen. It
-   gets about one frame per second, and the page shows a preview of what it sees.
+   gets a new picture whenever the screen changes and has held still for a moment,
+   and the page shows a preview of what it sees.
 4. Ask for what you want, or say a mode name first (see below).
 5. Click **Stop** when you're done.
 
@@ -166,6 +167,23 @@ Typing mode needs two things:
   "System Events"; allow it. This is macOS only.
 
 Sharing your screen is optional here; it only helps "clean it up".
+
+### Reading along with a book or docs
+
+Share the window with the page you are reading and ask about it in talk mode. The
+page is sent once, and again when you turn or scroll it, so answers start in
+under a second. (Gemini needs a second or more to take in each picture, and a
+question waits behind any pictures still queued. Sending the same page every
+second made answers many seconds late.) After a page turn, give it a moment
+before asking: the new page goes out once the screen has been still for about
+half a second, and at most every three seconds.
+
+### Background noise
+
+The page silences steady background noise and beeps before the sound leaves your
+browser, and Gemini is set to be slow to treat a sound as speech, so noise does
+not interrupt it or get taken for words. Speech from other people or a TV still
+gets through. Headphones and a mic close to your mouth help the most.
 
 ### Language
 
@@ -300,7 +318,8 @@ for it, including what it sees on your screen.
 | `server/forms.ts` | The browser worker's tool for setting every dropdown on a form in one step. |
 | `server/apply.ts` | Builds the job-application task from `applicant.md`, your notes, and the resume you chose. |
 | `server/browser.ts` | Starts the Chrome window for chrome mode (through Playwright) and keeps it open between tasks. |
-| `public/app.js` | Captures the mic and screen, plays Gemini's audio, and draws the transcript. |
+| `public/app.js` | Captures the mic and screen, sends the screen when it changes, plays Gemini's audio, and draws the transcript. |
+| `public/gate.js` | Silences background noise and beeps in the mic before it is sent. |
 | `public/worklets/` | Audio code that downsamples the mic and plays back Gemini's voice. |
 
 The API key stays in the server process. The browser never sees it.
@@ -310,6 +329,7 @@ The API key stays in the server process. The browser never sees it.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `GEMINI_API_KEY` | none | Required. |
+| `GEMINI_MODEL` | `gemini-4-live` | The Gemini Live model you talk to. `gemini-3.8-live` is the earlier one. |
 | `WORKSPACE_DIR` | `./workspace` | The folder Claude writes in at startup, until you choose another by voice. |
 | `MEMORY_FILE` | `./memory.md` | Where the agent's notes about you are kept. |
 | `APPLICANT_FILE` | `./applicant.md` | Your details for job applications. |
@@ -328,6 +348,7 @@ The API key stays in the server process. The browser never sees it.
   under "Modes". After switching it on, restart the terminal and the server.
 - **Typing mode typed into the wrong window**: the words go to whichever app is in front.
   The Claude panel shows "Typing into …" with the app's name. Click where you want them and carry on.
+- **Answers are slow while the screen is shared**: something on the shared screen keeps moving (a video, an animation), so pictures keep being sent. Share just the window you are reading.
 - **Gemini says it can't read the screen**: share a single window and zoom in. Frames
   are scaled down to 1280 pixels on the longest side.
 
