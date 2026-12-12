@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { applicantFile, applicationTask } from './apply.ts';
+import { applicantFile, applicationTask, findResume, resumes } from './apply.ts';
 import { browserUrl, stopBrowser } from './browser.ts';
 import { browserConfig, ClaudeWorker, typistConfig, writerConfig } from './claude.ts';
 import { Dictation } from './dictation.ts';
@@ -140,8 +140,19 @@ wss.on('connection', (ws: WebSocket) => {
       if (browser.busy) return { error: 'Claude is still working in the browser. Wait for it, or stop it first.' };
       const site = typeof args.site === 'string' && args.site.trim() ? args.site.trim() : undefined;
       const extra = typeof args.notes === 'string' && args.notes.trim() ? args.notes.trim() : undefined;
+      // The developer picks the resume for every application; nothing starts until they have.
+      const said = typeof args.resume === 'string' ? args.resume.trim() : '';
+      const files = resumes();
+      const none = !files.length || /^(none|no|no resume|skip)$/i.test(said);
+      const resume = none ? undefined : findResume(said);
+      if (!none && !resume) {
+        return {
+          output: `Not started. Ask the developer which resume to attach, then call fill_application again with resume set to the exact file name. The versions are: ${files.join(', ')}. They can also say none.`,
+        };
+      }
       browser.startOver(); // the form is found in the window, not in what Claude did before
-      return { output: await browser.run(applicationTask(site, extra), undefined, `Fill out the job application${site ? ` at ${site}` : ' that is open'}`) };
+      const shown = `Fill out the job application${site ? ` at ${site}` : ' that is open'}, ${resume ? `attaching ${resume}` : 'without a resume'}`;
+      return { output: await browser.run(applicationTask(site, extra, resume), undefined, shown) };
     }
     const worker = name === 'write_with_claude' ? writer : name === 'use_browser' ? browser : undefined;
     if (!worker) return { error: `Unknown tool: ${name}` };
