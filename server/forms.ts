@@ -53,9 +53,17 @@ const SCRIPT = async (page: any, choices: Choice[]) => {
       const found = await wanted.waitFor({ timeout: 2500 }).then(() => true, () => false);
       if (!found) {
         // Show what the dropdown does offer, so the next call can name a real option.
-        if (typed) await box.fill('');
-        await options.first().waitFor({ timeout: 1500 }).catch(() => {});
-        const offered = (await options.allTextContents()).map((text: string) => text.trim()).slice(0, 25);
+        // What the typed text brought up is the useful list (a school list has thousands);
+        // only if that is empty, the dropdown's own first options.
+        const listed = async () => (await options.allTextContents()).map((text: string) => text.trim()).filter((text: string) => !/^no (options|results)/i.test(text));
+        let offered = await listed();
+        if (!offered.length && typed) {
+          await box.fill('');
+          await options.first().waitFor({ timeout: 1500 }).catch(() => {});
+          offered = await listed();
+        }
+        offered = offered.slice(0, 25);
+        if (typed) await box.fill('').catch(() => {});
         await box.press('Escape').catch(() => {});
         results.push({ field, result: 'no such option', options: offered });
         continue;
