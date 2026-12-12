@@ -104,3 +104,5 @@ button:disabled { opacity: 0.45; cursor: default; }
 .log .step { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; padding-left: 12px; }
 .log .done .who { color: var(--accent); }
 .log .error, .log .error .who { color: var(--bad); }
+#closeup { margin-top: 12px; }
+#closeup canvas { max-width: 100%; }

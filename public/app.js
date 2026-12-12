@@ -4,6 +4,7 @@ import { createGate } from './gate.js';
 
 const TAG_AUDIO = 1;
 const TAG_VIDEO = 2;
+const TAG_HIGHLIGHT = 3; // a close-up of the text highlighted on the screen
 // The screen is sent only when it changes. Gemini needs a second or more to take in each
 // frame, and a question waits behind any frames still queued, so a steady stream of
 // frames of the same page makes every answer late.
@@ -34,6 +35,7 @@ let lastFrame = 0; // when a frame was last sent
 let lastLook = 0;
 let changedAt = 0; // when the screen last moved
 let shot; // the latest look at the screen, scaled for sending
+let sharp; // the same look at full size, for the close-up of highlighted text
 let seen, sent; // thumbnails of the latest look and of the frame Gemini has
 let stale = false; // the screen differs from what Gemini has
 let gate = createGate();
@@ -123,7 +125,7 @@ async function startShare() {
   $('share').textContent = 'Stop sharing';
   $('screen').dataset.on = 'true';
   $('sharing').hidden = false;
-  shot = seen = sent = undefined;
+  shot = sharp = seen = sent = undefined;
   stale = false;
 
   if (window.MediaStreamTrackProcessor) {
@@ -146,7 +148,8 @@ async function startShare() {
 function stopShare() {
   screenStream?.getTracks().forEach((t) => t.stop());
   if (screenStream && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'screen', on: false }));
-  screenStream = screenVideo = shot = undefined;
+  screenStream = screenVideo = shot = sharp = undefined;
+  $('closeup').hidden = true;
   $('share').textContent = 'Share screen';
   $('screen').dataset.on = 'false';
   $('sharing').hidden = true;
@@ -166,7 +169,9 @@ function lookAt(source, width, height) {
   const w = Math.round(width * scale);
   const h = Math.round(height * scale);
   if (shot?.width !== w || shot.height !== h) shot = new OffscreenCanvas(w, h);
-  shot.getContext('2d').drawImage(source, 0, 0, w, h);
+  shot.getContext('2d', { willReadFrequently: true }).drawImage(source, 0, 0, w, h);
+  if (sharp?.width !== width || sharp.height !== height) sharp = new OffscreenCanvas(width, height);
+  sharp.getContext('2d').drawImage(source, 0, 0);
 
   const look = thumbnail(shot);
   if (!seen || difference(look, seen) > MOVING) changedAt = now;
@@ -186,6 +191,66 @@ function difference(a, b) {
   let sum = 0;
   for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]);
   return sum / a.length;
+}
+
+// Finds text highlighted on the screen and returns a picture of just those words on white,
+// or undefined if nothing is highlighted. Gemini can read a highlight in the full frame but
+// cannot tell where it stops, so it gets the highlighted words by themselves as well.
+// `small` is the scaled frame, used to find the highlight; `full` is the screen at full
+// size, which the words are copied from so they stay sharp.
+const SELECTION = [179, 215, 255]; // the macOS text selection colour, in light mode
+function highlighted(small, full) {
+  const { width, height } = small;
+  const pixels = small.getContext('2d').getImageData(0, 0, width, height).data;
+  // For each row of the frame, where the selection colour starts and ends.
+  const rows = [];
+  for (let y = 0; y < height; y++) {
+    let from = -1, to = -1, count = 0;
+    for (let x = 0, i = y * width * 4; x < width; x++, i += 4) {
+      if (Math.abs(pixels[i] - SELECTION[0]) > 15 || Math.abs(pixels[i + 1] - SELECTION[1]) > 13 || Math.abs(pixels[i + 2] - SELECTION[2]) > 13) continue;
+      if (from < 0) from = x;
+      to = x;
+      count++;
+    }
+    rows.push(count >= 12 ? [Math.max(0, from - 3), Math.min(width - 1, to + 3)] : null);
+  }
+  // The tallest run of such rows is the highlight. Small gaps between lines are allowed.
+  let best, start = -1, last = -1;
+  for (let y = 0; y <= height + 5; y++) {
+    if (rows[y]) {
+      if (start < 0) start = y;
+      last = y;
+    } else if (start >= 0 && y - last > 4) {
+      if (!best || last - start > best[1] - best[0]) best = [start, last];
+      start = -1;
+    }
+  }
+  if (!best || best[1] - best[0] < 6) return undefined;
+
+  const [top, bottom] = best;
+  let left = width, right = 0;
+  for (let y = top; y <= bottom; y++) {
+    if (!rows[y]) continue;
+    left = Math.min(left, rows[y][0]);
+    right = Math.max(right, rows[y][1]);
+  }
+  // Copy each row's highlighted stretch from the full-size screen. The rest stays white.
+  const k = full.width / width;
+  const pad = 10;
+  const big = new OffscreenCanvas(Math.round((right - left + 1) * k) + 2 * pad, Math.round((bottom - top + 1) * k) + 2 * pad);
+  const draw = big.getContext('2d');
+  draw.fillStyle = 'white';
+  draw.fillRect(0, 0, big.width, big.height);
+  for (let y = top; y <= bottom; y++) {
+    if (!rows[y]) continue;
+    const sx = Math.floor(rows[y][0] * k), sy = Math.floor(y * k);
+    const sw = Math.ceil((rows[y][1] + 1) * k) - sx, sh = Math.ceil((y + 1) * k) - sy;
+    draw.drawImage(full, sx, sy, sw, sh, sx - Math.floor(left * k) + pad, sy - Math.floor(top * k) + pad, sw, sh);
+  }
+  if (big.width <= FRAME_MAX) return big;
+  const fitted = new OffscreenCanvas(FRAME_MAX, Math.round((big.height * FRAME_MAX) / big.width));
+  fitted.getContext('2d').drawImage(big, 0, 0, fitted.width, fitted.height);
+  return fitted;
 }
 
 // Makes the next look count as new, for when Gemini may have missed the last frame.
@@ -208,6 +273,7 @@ async function sendFrame() {
   sent = seen;
   stale = false;
   const picture = shot;
+  const closeUp = highlighted(shot, sharp);
   try {
     const jpeg = await picture.convertToBlob({ type: 'image/jpeg', quality: 0.7 });
     sendBinary(TAG_VIDEO, await jpeg.arrayBuffer());
@@ -216,6 +282,17 @@ async function sendFrame() {
     preview.width = 320;
     preview.height = Math.round((320 * picture.height) / picture.width);
     preview.getContext('2d').drawImage(picture, 0, 0, preview.width, preview.height);
+
+    // The highlighted text goes right after the screen it is on, and is shown on the page.
+    $('closeup').hidden = !closeUp;
+    if (closeUp) {
+      const blob = await closeUp.convertToBlob({ type: 'image/jpeg', quality: 0.8 });
+      sendBinary(TAG_HIGHLIGHT, await blob.arrayBuffer());
+      const shown = $('closeup-picture');
+      shown.width = closeUp.width;
+      shown.height = closeUp.height;
+      shown.getContext('2d').drawImage(closeUp, 0, 0);
+    }
   } finally {
     frameBusy = false;
   }

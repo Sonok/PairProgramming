@@ -193,6 +193,13 @@ of the mouse before you ask (up to three seconds if the page has just changed).
 A highlight of only a few letters may be too small to count as a change, so
 select at least a word or two.
 
+Gemini can read a highlight on the full screen but is poor at seeing where it
+ends, so the page also sends it a close-up with only the highlighted words. That
+close-up is shown under the screen preview, so you can check what it was given.
+This looks for the standard light blue macOS selection colour. With a different
+accent colour or in dark mode no close-up is sent, and Gemini goes by the full
+screen alone.
+
 ### Background noise
 
 The page silences steady background noise and beeps before the sound leaves your
