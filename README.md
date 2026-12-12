@@ -56,6 +56,9 @@ explain each one.
 
 Good to know:
 
+- Gemini speaks English only. It never changes language by itself, whatever it thinks
+  it heard; it changes only when you say "computer" and a language's name, and
+  "computer, English" brings it back. See "Language".
 - In typing mode Gemini stays silent and nothing is sent until you say "send it".
   Leave it by saying another mode's name.
 - The mode pill at the top of the page shows the current mode, and "Muted" when muted.
@@ -188,7 +191,8 @@ gets through. Headphones and a mic close to your mouth help the most.
 ### Language
 
 Gemini speaks English and takes what you say as English, and does not change on its
-own. To change it, say "computer" and the language: "computer, Spanish", "computer,
+own: its voice and the speech recognizer are both set to English when it connects,
+and it is told to ignore requests to change that are made in passing. To change it, say "computer" and the language: "computer, Spanish", "computer,
 Hindi". Say "computer, English" to come back. The connection restarts for a second
 when you do, and the conversation carries over. Every session starts in English.
 
@@ -349,6 +353,7 @@ The API key stays in the server process. The browser never sees it.
 - **Typing mode typed into the wrong window**: the words go to whichever app is in front.
   The Claude panel shows "Typing into …" with the app's name. Click where you want them and carry on.
 - **Answers are slow while the screen is shared**: something on the shared screen keeps moving (a video, an animation), so pictures keep being sent. Share just the window you are reading.
+- **Gemini answers in another language**: say "computer, English". If it happened without you asking for another language, restart with `bin/pair restart` so the server is on the current code, and reload the page.
 - **Gemini says it can't read the screen**: share a single window and zoom in. Frames
   are scaled down to 1280 pixels on the longest side.
 
