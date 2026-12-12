@@ -52,6 +52,8 @@ wss.on('connection', (ws: WebSocket) => {
   let heard = ''; // the developer's latest words, watched for "computer" commands
   // Typing mode was just started by a command: the tail of the command ("mode", a full stop) is not dictation.
   let lead = false;
+  // "Computer, quiet": the rest of what Gemini is saying is dropped. Talking over it no longer stops it.
+  let hush = false;
   // Muted: Gemini's voice is dropped, nothing is typed, and no tool runs except unmute.
   // Muting by voice keeps the mic open so "unmute" can be heard; the page's Mute button
   // also stops the mic in the browser, and then only the button can unmute.
@@ -191,6 +193,14 @@ wss.on('connection', (ws: WebSocket) => {
       send({ type: 'language', name: language!.name });
       return;
     }
+    if (command === 'quiet' || command === 'stop') {
+      hush = true;
+      send({ type: 'interrupted' }); // the page throws away the voice it has not played yet
+    }
+    if (command === 'quiet') {
+      if (wasTyping) dictation.take(COMMAND);
+      return;
+    }
     const next: Mode = command === 'mute' ? mode : command === 'stop' || command === 'apply' ? 'talk' : command;
     if (wasTyping) dictation.take(COMMAND, next !== 'typing'); // the command's own words were typed; remove them
     if (next !== mode) {
@@ -246,7 +256,7 @@ wss.on('connection', (ws: WebSocket) => {
       gemini = new GeminiLive(apiKey, {
         status: (state, detail) => send({ type: 'status', state, detail }),
         // In typing mode Gemini stays quiet, and your words are typed as you say them.
-        audio: (pcm) => mode !== 'typing' && !muted && ws.readyState === ws.OPEN && ws.send(pcm),
+        audio: (pcm) => mode !== 'typing' && !muted && !hush && ws.readyState === ws.OPEN && ws.send(pcm),
         interrupted: () => send({ type: 'interrupted' }),
         transcript: (role, text) => {
           if (muted) {
@@ -266,7 +276,10 @@ wss.on('connection', (ws: WebSocket) => {
           heard = '';
           obey(found.command, found.rest, found.language);
         },
-        turnComplete: () => send({ type: 'turnComplete' }),
+        turnComplete: () => {
+          hush = false;
+          send({ type: 'turnComplete' });
+        },
         notes: readMemory,
         toolCall,
       });

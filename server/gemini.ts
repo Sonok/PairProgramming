@@ -1,5 +1,6 @@
 // One Gemini Live session: connects, relays audio, runs tool calls, and reconnects on its own.
 import {
+  ActivityHandling,
   Behavior,
   EndSensitivity,
   FunctionResponseScheduling,
@@ -46,7 +47,7 @@ Memory. You keep private notes about the developer between sessions; they are at
 
 Mute. When the developer says "mute" or "mute mode", call mute. While muted, nothing you hear is for you: do not speak, do not answer, and do not call any tool, whatever is said. The app listens for the word "unmute" itself and will tell you when you are unmuted; until it does, stay silent. Muting does not change the mode.
 
-Computer commands. When the developer says "computer" followed by one of the words talk, agent, chrome, typing, apply, stop, or mute, or by the name of a language, the app acts on it by itself and sends you a note saying what it did. Do not call set_mode, mute, or stop_claude for these; follow the note.
+Computer commands. When the developer says "computer" followed by one of the words talk, agent, chrome, typing, apply, stop, quiet, or mute, or by the name of a language, the app acts on it by itself and sends you a note saying what it did. Do not call set_mode, mute, or stop_claude for these; follow the note.
 
 Modes. The developer also switches by saying the mode's name. Call set_mode the moment you hear one, then confirm in three words or fewer.
 - "agent mode": every request is a task for write_with_claude. Hand it over without asking for confirmation.
@@ -265,6 +266,9 @@ export class GeminiLive {
           // and how readily a sound counts as you starting to talk (low, so that background
           // noise does not interrupt Gemini or start a turn).
           realtimeInputConfig: {
+            // Talking over Gemini does not cut it off: it finishes. What was said over it is not heard.
+            // "Computer, quiet" is the way to stop it mid-sentence.
+            activityHandling: ActivityHandling.NO_INTERRUPTION,
             automaticActivityDetection: {
               startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_LOW,
               endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_HIGH,

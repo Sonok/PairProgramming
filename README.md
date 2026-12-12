@@ -25,7 +25,8 @@ when one is heard.
 | "computer, chrome" (or "browser") | Chrome mode: what you ask for goes to Claude as a browser task. |
 | "computer, typing" (or "type", "dictation") | Typing mode: your words are typed at the cursor. |
 | "computer, apply" | Fill out the job application. Leaves whatever mode you were in and asks which resume. |
-| "computer, stop" (or "cancel") | Stops whatever Claude is doing and goes back to talk mode. |
+| "computer, stop" (or "cancel") | Stops whatever Claude is doing, cuts off what Gemini is saying, and goes back to talk mode. |
+| "computer, quiet" (or "hush") | Cuts off what Gemini is saying right now. Nothing else changes. |
 | "computer, mute" | Mutes. Say "unmute" to come back. |
 | "computer, English" (or Spanish, Hindi, …) | Changes the language. See "Language". |
 
@@ -133,7 +134,9 @@ Accessibility permission again for that app.
 4. Ask for what you want, or say a mode name first (see below).
 5. Click **Stop** when you're done.
 
-You can interrupt Gemini by talking over it.
+Talking over Gemini does not cut it off: it finishes what it is saying. What you
+say while it is talking is not heard, so wait for it to finish and then say it.
+To stop it mid-sentence, say "computer, quiet".
 
 ## Modes
 

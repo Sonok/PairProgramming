@@ -3,7 +3,7 @@
 // do not depend on Gemini noticing them.
 
 export type Mode = 'talk' | 'agent' | 'chrome' | 'typing';
-export type Command = Mode | 'apply' | 'stop' | 'mute' | 'language';
+export type Command = Mode | 'apply' | 'stop' | 'quiet' | 'mute' | 'language';
 export interface Language {
   name: string;
   code: string; // BCP-47, as Gemini wants it
@@ -22,6 +22,8 @@ const WORDS: Record<string, Command> = {
   application: 'apply',
   stop: 'stop',
   cancel: 'stop',
+  quiet: 'quiet',
+  hush: 'quiet',
   mute: 'mute',
 };
 
