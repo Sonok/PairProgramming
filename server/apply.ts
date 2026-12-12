@@ -28,7 +28,7 @@ Where: ${
 ${extra ? `The user also said: ${extra}\n` : ''}
 How:
 - Read the whole form first, then fill in every field you can from the details below. Go through every page or step of the form, using Next or Continue, up to the final review.
-- Work fast: fill all the text fields, checkboxes, and dropdowns on a page in one browser_fill_form call, not one field per call. The reply to each action already shows the page, so do not take extra snapshots or screenshots. Only go back to a single field when one did not take.
+- Work fast, in as few steps as you can: one look at the page, one browser_fill_form call for all the text fields and checkboxes, one choose_options call for all the dropdowns, then one more of each for anything that did not take. The reply to each action already shows the page, so do not take extra snapshots or screenshots.
 - NEVER press the final Submit, Apply, or Send button. The user reviews the form and submits it themselves.
 - Use only facts from the details below. Do not invent anything: no dates, addresses, numbers, or answers.
 - Work authorization, sponsorship, salary, start date, and the voluntary questions (gender, race, veteran, disability): answer only if the details give the answer. Otherwise leave them untouched.
@@ -36,7 +36,7 @@ How:
 - For dropdowns and choices, pick the option that matches the details most closely. If nothing matches, leave it.
 - Do NOT attach or upload any file, the resume included. Leave every upload field empty, and do not use a form's "autofill from resume" option. The user attaches the resume themselves.
 - If the page wants an account or a login, stop and say so. Never type a password.
-- When you are done, start your reply with "The application is filled in." Then say how much you filled in and name every field you left empty, so the user knows what to finish by hand. Remind them that the resume is not attached and that nothing has been submitted.
+- When you are done, start your reply with "The application is filled in." Then say how much you filled in and name every field you left empty, so the user knows what to finish by hand. Remind them that the resume is not attached and that nothing has been submitted. Keep it to a few plain spoken sentences: no markdown, no lists.
 
 <applicant_details>
 ${details}

@@ -256,6 +256,7 @@ for it, including what it sees on your screen.
 | `server/dictation.ts` | Typing mode: types your words as they arrive and handles "send it", "scratch that", and "clean it up". |
 | `server/memory.ts` | Reads and updates `memory.md`, the agent's private notes about you. |
 | `server/workspace.ts` | Tracks the folder Claude writes in, and checks a folder chosen by voice. |
+| `server/forms.ts` | The browser worker's tool for setting every dropdown on a form in one step. |
 | `server/apply.ts` | Builds the job-application task from `applicant.md` and your notes. |
 | `server/browser.ts` | Starts the Chrome window for chrome mode (through Playwright) and keeps it open between tasks. |
 | `public/app.js` | Captures the mic and screen, plays Gemini's audio, and draws the transcript. |
