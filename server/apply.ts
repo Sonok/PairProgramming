@@ -1,8 +1,9 @@
 // "Fill out this application": builds the task the browser worker gets for a job
 // application. Your details come from applicant.md and the agent's notes, both kept
 // out of git. The only file it may attach is the resume you chose for this application,
-// from uploads/. The form is never submitted.
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+// which can be anywhere in your Downloads, Desktop, or Documents. The form is never submitted.
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { readMemory } from './memory.ts';
 
@@ -13,19 +14,88 @@ export const UPLOADS = path.join(ROOT, 'uploads');
 
 export const applicantFile = () => FILE;
 
-// The resume versions on offer: every file in uploads/.
-export const resumes = () => (existsSync(UPLOADS) ? readdirSync(UPLOADS).filter((name) => !name.startsWith('.')).sort() : []);
+// Where resumes are looked for: uploads/ and the folders people keep documents in.
+const HOME = os.homedir();
+const PLACES = [UPLOADS, ...['Downloads', 'Desktop', 'Documents'].map((name) => path.join(HOME, name))];
 
-// Finds the resume the developer named out loud: "the quant one" matches Resume_Quant.pdf.
-// Returns nothing unless exactly one file fits.
-export function findResume(said: string): string | undefined {
-  const plain = (text: string) => text.toLowerCase().replace(/\.[a-z0-9]+$/, '').replace(/[^a-z0-9]+/g, ' ').trim();
-  const files = resumes();
-  const exact = files.filter((name) => name === said || plain(name) === plain(said));
-  if (exact.length === 1) return exact[0];
-  const words = plain(said).split(' ').filter((word) => word && !['the', 'one', 'version', 'resume', 'my', 'pdf'].includes(word));
-  const close = words.length ? files.filter((name) => words.every((word) => plain(name).includes(word))) : [];
-  return close.length === 1 ? close[0] : undefined;
+interface Found {
+  file: string; // full path
+  changed: number; // when it was last modified
+}
+
+// Every PDF and Word file in those folders, a few levels deep, newest first.
+function documents(): Found[] {
+  const found: Found[] = [];
+  const walk = (folder: string, depth: number) => {
+    let entries;
+    try {
+      entries = readdirSync(folder, { withFileTypes: true });
+    } catch {
+      return; // missing, or macOS has not allowed access to it
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+      const file = path.join(folder, entry.name);
+      if (entry.isDirectory()) {
+        if (depth < 4) walk(file, depth + 1);
+      } else if (/\.(pdf|docx?)$/i.test(entry.name)) {
+        try {
+          found.push({ file, changed: statSync(file).mtimeMs });
+        } catch {}
+      }
+    }
+  };
+  for (const place of PLACES) walk(place, 0);
+  return found.sort((a, b) => b.changed - a.changed);
+}
+
+const squash = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '');
+const FILLER = ['the', 'one', 'version', 'resume', 'my', 'pdf', 'docx', 'doc', 'file', 'called', 'named', 'its', 'it', 'in', 'for', 'from', 'download', 'downloads', 'desktop', 'documents', 'folder', 'underscore', 'dot'];
+
+// Finds the resume the developer named out loud. Speech gets names slightly wrong
+// ("Sonakshi ... Akuna QSD" for Sonok_Mahapatra_Resume_AkunaQSD.pdf), so files are ranked
+// by how much of what was said appears in their name. Returns the file when one clearly
+// wins, or the closest few to ask about.
+export function findResume(said: string): { file?: string; closest: string[] } {
+  const typed = said.replace(/^~(?=\/)/, HOME);
+  if (path.isAbsolute(typed) && existsSync(typed) && statSync(typed).isFile()) return { file: typed, closest: [] };
+  const all = documents();
+  const words = said.toLowerCase().replace(/\.(pdf|docx?)\b/g, ' ').split(/[^a-z0-9]+/).filter((word) => word.length > 1 && !FILLER.includes(word));
+  const ranked = all
+    .map((doc) => {
+      const name = squash(path.basename(doc.file));
+      return { doc, name, score: words.reduce((sum, word) => sum + (name.includes(word) ? word.length : 0), 0) };
+    })
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score || b.doc.changed - a.doc.changed);
+  if (!ranked.length) return { closest: recentResumes(all) };
+  const top = ranked.filter((entry) => entry.score === ranked[0].score);
+  // "The Optiver one" means the Optiver resume, not some other file about Optiver.
+  const named = top.filter((entry) => entry.name.includes('resume'));
+  const best = named.length ? named : top;
+  // Copies of one file, "Resume.pdf" and "Resume (1).pdf", count as the same: the newest is used.
+  const same = (name: string) => name.replace(/\d+(?=(pdf|docx?)$)/, '');
+  if (best.every((entry) => same(entry.name) === same(best[0].name))) return { file: best[0].doc.file, closest: [] };
+  return { closest: unique(best.map((entry) => entry.doc.file)) };
+}
+
+const unique = (files: string[]) => [...new Set(files.map((file) => path.basename(file)))].slice(0, 6);
+
+// The latest files with "resume" or "CV" in the name, to offer when nothing was named.
+const recentResumes = (all: Found[]) => unique(all.filter((doc) => /resume|(^|[^a-z])cv([^a-z]|$)/i.test(path.basename(doc.file))).map((doc) => doc.file));
+
+export const resumeSuggestions = () => recentResumes(documents());
+
+// Puts the chosen resume in uploads/, the one folder the browser can attach from, and
+// returns its name there. The browser still cannot reach the rest of the machine.
+export function useResume(file: string): string {
+  const name = path.basename(file);
+  const copy = path.join(UPLOADS, name);
+  if (path.resolve(file) !== copy) {
+    mkdirSync(UPLOADS, { recursive: true });
+    copyFileSync(file, copy);
+  }
+  return name;
 }
 
 // site: a web address to open first; without one, the form is whatever is already open.

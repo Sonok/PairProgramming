@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { applicantFile, applicationTask, findResume, resumes } from './apply.ts';
+import { applicantFile, applicationTask, findResume, resumeSuggestions, useResume } from './apply.ts';
 import { browserUrl, stopBrowser } from './browser.ts';
 import { browserConfig, ClaudeWorker, typistConfig, writerConfig } from './claude.ts';
 import { Dictation } from './dictation.ts';
@@ -142,13 +142,18 @@ wss.on('connection', (ws: WebSocket) => {
       const extra = typeof args.notes === 'string' && args.notes.trim() ? args.notes.trim() : undefined;
       // The developer picks the resume for every application; nothing starts until they have.
       const said = typeof args.resume === 'string' ? args.resume.trim() : '';
-      const files = resumes();
-      const none = !files.length || /^(none|no|no resume|skip)$/i.test(said);
-      const resume = none ? undefined : findResume(said);
-      if (!none && !resume) {
-        return {
-          output: `Not started. Ask the developer which resume to attach, then call fill_application again with resume set to the exact file name. The versions are: ${files.join(', ')}. They can also say none.`,
-        };
+      const none = /^(none|no|no resume|skip)$/i.test(said);
+      let resume: string | undefined;
+      if (!none) {
+        const again = 'then call fill_application again with resume set to what they say, word for word';
+        if (!said) {
+          return { output: `Not started. Ask the developer which resume to attach, ${again}. It can be any PDF or Word file in their Downloads, Desktop, or Documents; they only need to say enough of the name to tell it apart. Their latest resumes: ${resumeSuggestions().join(', ') || '(none found)'}. They can also say none.` };
+        }
+        const { file, closest } = findResume(said);
+        if (!file) {
+          return { output: `Not started. No single file matches "${said}". ${closest.length ? `The closest are: ${closest.join(', ')}. Ask which of these they mean` : 'Ask them for more of the file name'}, ${again}.` };
+        }
+        resume = useResume(file);
       }
       browser.startOver(); // the form is found in the window, not in what Claude did before
       const shown = `Fill out the job application${site ? ` at ${site}` : ' that is open'}, ${resume ? `attaching ${resume}` : 'without a resume'}`;
