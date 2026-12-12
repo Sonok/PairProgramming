@@ -63,6 +63,17 @@ export class Dictation {
     await typeText(this.line);
   }
 
+  // Takes a "computer" command back off the line: everything from where it starts. With
+  // `leaving`, the line is then forgotten, as when typing mode ends. The line is updated
+  // before this returns, so speech that arrives next is tracked correctly.
+  take(command: RegExp, leaving = false) {
+    const at = this.line.search(command);
+    const count = at < 0 ? 0 : this.line.length - at;
+    this.line = leaving ? '' : this.line.slice(0, this.line.length - count);
+    if (leaving) this.app = '';
+    this.run(backspace(count));
+  }
+
   // Called on "mute": removes that word from the line. The line itself is kept for after unmuting.
   async pause() {
     await this.unsay('mute');

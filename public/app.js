@@ -187,6 +187,10 @@ function onServerMessage(e) {
     setMuted(msg.muted);
   } else if (msg.type === 'mode') {
     setMode(msg.mode);
+    tones([msg.mode === 'typing' ? 990 : 520]); // one high note: typing has started; one middle note: another mode
+  } else if (msg.type === 'language') {
+    addClaude('memory', 'step', `Language — ${msg.name}`);
+    tones([520]);
   } else if (msg.type === 'workspace') {
     $('workspace').textContent = `in ${msg.path}`;
   }
@@ -264,8 +268,12 @@ function addClaude(agent, kind, text) {
 // A short tone when Claude finishes a task, so you know without watching: two rising
 // notes for done, one low note for failed.
 function chime(ok) {
+  tones(ok ? [660, 880] : [220]);
+}
+
+function tones(pitches) {
   if (!playCtx || muted) return;
-  (ok ? [660, 880] : [220]).forEach((pitch, i) => {
+  pitches.forEach((pitch, i) => {
     const tone = playCtx.createOscillator();
     const volume = playCtx.createGain();
     const at = playCtx.currentTime + i * 0.14;

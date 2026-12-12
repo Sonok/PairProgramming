@@ -9,6 +9,7 @@ import {
   type LiveServerMessage,
   type Session,
 } from '@google/genai';
+import { ENGLISH, type Language } from './commands.ts';
 
 export const MODEL = 'gemini-3.8-live';
 
@@ -42,7 +43,9 @@ Memory. You keep private notes about the developer between sessions; they are at
 
 Mute. When the developer says "mute" or "mute mode", call mute. While muted, nothing you hear is for you: do not speak, do not answer, and do not call any tool, whatever is said. The app listens for the word "unmute" itself and will tell you when you are unmuted; until it does, stay silent. Muting does not change the mode.
 
-Modes. The developer switches by saying the mode's name. Call set_mode the moment you hear one, then confirm in three words or fewer.
+Computer commands. When the developer says "computer" followed by one of the words talk, agent, chrome, typing, apply, stop, or mute, or by the name of a language, the app acts on it by itself and sends you a note saying what it did. Do not call set_mode, mute, or stop_claude for these; follow the note.
+
+Modes. The developer also switches by saying the mode's name. Call set_mode the moment you hear one, then confirm in three words or fewer.
 - "agent mode": every request is a task for write_with_claude. Hand it over without asking for confirmation.
 - "chrome mode": every request is a task for use_browser. Hand it over without asking for confirmation.
 - "typing mode" (also "terminal mode" or "dictation mode"): the developer is dictating. Their words are typed automatically, as they speak, into whatever app they have in front: a terminal, a browser, an editor. They cannot hear you. Do not answer, comment on, or act on what they dictate, even if it sounds like a question or a request to you: it is addressed to the app in front of them. Reply with nothing, or at most "ok". Do not call write_with_claude or use_browser. The only things you do are these commands, and only when the developer says one as a command at the end of what they are saying:
@@ -52,6 +55,10 @@ Modes. The developer switches by saying the mode's name. Call set_mode the momen
   - a mode name: call set_mode.
 - "talk mode": just talk. Only call the tools when clearly asked to. This is the starting mode.
 In agent and chrome mode, still answer by voice when the developer is plainly just asking you a question.`;
+
+// Gemini otherwise drifts into other languages when it mishears a word or two.
+const languageRule = ({ name }: Language) =>
+  `Language. Speak only ${name}, in every reply, and take everything the developer says as ${name}, even when a word sounds like another language. Never change language on your own or because you were asked to in passing: the developer changes it by saying "computer" and the language's name, and the app then tells you.`;
 
 // What Gemini may ask this server to do.
 const TOOLS: FunctionDeclaration[] = [
@@ -194,6 +201,7 @@ export class GeminiLive {
   private generation = 0; // bumps on every connect, so stale callbacks are ignored
   private retries = 0;
   private stopped = false;
+  private language = ENGLISH; // spoken and listened for, until the developer names another
 
   constructor(apiKey: string, private on: GeminiHandlers) {
     this.ai = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: 'v1beta' } });
@@ -208,6 +216,14 @@ export class GeminiLive {
     this.generation++;
     this.session?.close();
     this.session = undefined;
+  }
+
+  // Changes the language Gemini speaks and listens for. It is fixed when a connection
+  // starts, so this moves to a new connection; the conversation carries over.
+  setLanguage(language: Language) {
+    if (language.code === this.language.code) return;
+    this.language = language;
+    if (this.generation && !this.stopped) void this.connect(); // only once a session has been started
   }
 
   // Passes Gemini a note in text, for things it could not have heard.
@@ -239,9 +255,10 @@ export class GeminiLive {
         model: MODEL,
         config: {
           responseModalities: [Modality.AUDIO],
-          systemInstruction: `${SYSTEM_PROMPT}\n\nYour private notes about the developer:\n${this.on.notes() || '(none yet)'}`,
+          systemInstruction: `${SYSTEM_PROMPT}\n\n${languageRule(this.language)}\n\nYour private notes about the developer:\n${this.on.notes() || '(none yet)'}`,
+          speechConfig: { languageCode: this.language.code },
           tools: [{ functionDeclarations: TOOLS }],
-          inputAudioTranscription: {},
+          inputAudioTranscription: { languageCodes: [this.language.code] }, // without this it guesses, and guesses other languages
           outputAudioTranscription: {},
           // Without these two, audio+video sessions end after about 2 minutes
           // and every connection ends after about 10.

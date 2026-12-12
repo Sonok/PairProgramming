@@ -1,0 +1,72 @@
+// "Computer" commands: the word "computer" followed by one command word. The server spots
+// these in the transcript of your speech and acts on them itself, in every mode, so they
+// do not depend on Gemini noticing them.
+
+export type Mode = 'talk' | 'agent' | 'chrome' | 'typing';
+export type Command = Mode | 'apply' | 'stop' | 'mute' | 'language';
+export interface Language {
+  name: string;
+  code: string; // BCP-47, as Gemini wants it
+}
+
+// What can follow "computer", and what each word means.
+const WORDS: Record<string, Command> = {
+  talk: 'talk',
+  agent: 'agent',
+  chrome: 'chrome',
+  browser: 'chrome',
+  typing: 'typing',
+  type: 'typing',
+  dictation: 'typing',
+  apply: 'apply',
+  application: 'apply',
+  stop: 'stop',
+  cancel: 'stop',
+  mute: 'mute',
+};
+
+// Languages that can follow "computer", to change what Gemini speaks and listens for.
+const LANGUAGES: Record<string, string> = {
+  english: 'en-US',
+  spanish: 'es-US',
+  french: 'fr-FR',
+  german: 'de-DE',
+  italian: 'it-IT',
+  portuguese: 'pt-BR',
+  hindi: 'hi-IN',
+  bengali: 'bn-IN',
+  tamil: 'ta-IN',
+  telugu: 'te-IN',
+  marathi: 'mr-IN',
+  gujarati: 'gu-IN',
+  japanese: 'ja-JP',
+  korean: 'ko-KR',
+  mandarin: 'cmn-CN',
+  chinese: 'cmn-CN',
+  arabic: 'ar-XA',
+  russian: 'ru-RU',
+  dutch: 'nl-NL',
+  polish: 'pl-PL',
+  turkish: 'tr-TR',
+  vietnamese: 'vi-VN',
+  indonesian: 'id-ID',
+  thai: 'th-TH',
+};
+export const ENGLISH: Language = { name: 'English', code: LANGUAGES.english };
+
+// The speech recognizer may put a comma or a full stop after "computer". "Computer, speak
+// Spanish" and "computer, typing mode" work as well as the bare word.
+const ALL = [...Object.keys(WORDS), ...Object.keys(LANGUAGES)].join('|');
+export const COMMAND = new RegExp(`\\bcomputer[\\s.,!?:;-]*(?:(?:speak|language|mode)[\\s.,:-]+)?(${ALL})\\b`, 'i');
+
+// Finds a command in what was just heard. `rest` is whatever was said after it.
+export function findCommand(heard: string): { command: Command; rest: string; language?: Language } | undefined {
+  const found = heard.match(COMMAND);
+  if (!found) return undefined;
+  const word = found[1].toLowerCase();
+  const rest = heard.slice(found.index! + found[0].length);
+  if (word in LANGUAGES) {
+    return { command: 'language', rest, language: { name: word[0].toUpperCase() + word.slice(1), code: LANGUAGES[word] } };
+  }
+  return { command: WORDS[word], rest };
+}

@@ -9,8 +9,34 @@ server relays between your browser, Gemini Live, and Claude Code.
 
 ## Quick guide: what to say
 
-Start it with `bin/pair`, click **Start**, and talk. Everything below is a spoken
-command; the sections further down explain each one.
+Start it with `bin/pair`, click **Start**, and talk.
+
+### "Computer" commands
+
+The surest way to start or stop anything is to say **"computer"** and then one word.
+The app itself listens for these, so they work the same in every mode, including
+typing mode, and do not depend on Gemini noticing them. The page plays a short note
+when one is heard.
+
+| Say | What happens |
+| --- | --- |
+| "computer, talk" | Talk mode: just conversation. |
+| "computer, agent" | Agent mode: what you ask for goes to Claude as a file task. |
+| "computer, chrome" (or "browser") | Chrome mode: what you ask for goes to Claude as a browser task. |
+| "computer, typing" (or "type", "dictation") | Typing mode: your words are typed at the cursor. |
+| "computer, apply" | Fill out the job application. Leaves whatever mode you were in and asks which resume. |
+| "computer, stop" (or "cancel") | Stops whatever Claude is doing and goes back to talk mode. |
+| "computer, mute" | Mutes. Say "unmute" to come back. |
+| "computer, English" (or Spanish, Hindi, …) | Changes the language. See "Language". |
+
+So to go from dictating to an application and back: "computer, apply", answer the
+resume question, and later "computer, typing". In typing mode the words of the
+command are removed from what was typed.
+
+### Everything else you can say
+
+These are understood by Gemini, so the wording is loose. The sections further down
+explain each one.
 
 | You want to | Say |
 | --- | --- |
@@ -141,6 +167,18 @@ Typing mode needs two things:
 
 Sharing your screen is optional here; it only helps "clean it up".
 
+### Language
+
+Gemini speaks English and takes what you say as English, and does not change on its
+own. To change it, say "computer" and the language: "computer, Spanish", "computer,
+Hindi". Say "computer, English" to come back. The connection restarts for a second
+when you do, and the conversation carries over. Every session starts in English.
+
+The languages are English, Spanish, French, German, Italian, Portuguese, Hindi,
+Bengali, Tamil, Telugu, Marathi, Gujarati, Japanese, Korean, Mandarin, Arabic,
+Russian, Dutch, Polish, Turkish, Vietnamese, Indonesian, and Thai. To add one, put
+its name and code in `LANGUAGES` in `server/commands.ts`.
+
 ### Mute
 
 Mute pauses everything without ending the session: Gemini stops talking, nothing
@@ -245,8 +283,8 @@ browser  ◀── Gemini's voice (24 kHz PCM) + transcript ──────�
                                     and a browser driver for the Chrome window
 ```
 
-Gemini decides when to call Claude from what you say; there are no fixed trigger
-words. Claude cannot hear you or see the screen, so Gemini writes the full prompt
+Gemini decides when to call Claude from what you say. The only fixed trigger words
+are the "computer" commands, which the server picks out of the transcript itself. Claude cannot hear you or see the screen, so Gemini writes the full prompt
 for it, including what it sees on your screen.
 
 | File | What it does |
@@ -254,6 +292,7 @@ for it, including what it sees on your screen.
 | `server/index.ts` | Serves the page and relays a WebSocket between the browser and Gemini. Only listens on `127.0.0.1`. |
 | `server/gemini.ts` | One Gemini Live session: connects, sends audio and video, runs tool calls, and reconnects on its own. The model name, system prompt, and tool list live here. |
 | `server/claude.ts` | Runs tasks in Claude Code through the Agent SDK. Defines the two workers and what each is allowed to do. |
+| `server/commands.ts` | The "computer" commands: the words that can follow "computer" and what each means. |
 | `server/typing.ts` | Sends keystrokes to the frontmost app: typing, backspace, and Return. |
 | `server/dictation.ts` | Typing mode: types your words as they arrive and handles "send it", "scratch that", and "clean it up". |
 | `server/memory.ts` | Reads and updates `memory.md`, the agent's private notes about you. |

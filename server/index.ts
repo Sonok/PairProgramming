@@ -7,6 +7,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { applicantFile, applicationTask, findResume, resumeSuggestions, useResume } from './apply.ts';
 import { browserUrl, stopBrowser } from './browser.ts';
 import { browserConfig, ClaudeWorker, typistConfig, writerConfig } from './claude.ts';
+import { COMMAND, findCommand, type Command, type Language, type Mode } from './commands.ts';
 import { Dictation } from './dictation.ts';
 import { forget, memoryFile, readMemory, remember } from './memory.ts';
 import { GeminiLive, MODEL } from './gemini.ts';
@@ -46,7 +47,10 @@ wss.on('connection', (ws: WebSocket) => {
   const send = (msg: object) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
   let gemini: GeminiLive | undefined;
   let lastFrame: { jpeg: Buffer; at: number } | undefined; // latest look at the shared screen
-  let mode = 'talk';
+  let mode: Mode = 'talk';
+  let heard = ''; // the developer's latest words, watched for "computer" commands
+  // Typing mode was just started by a command: the tail of the command ("mode", a full stop) is not dictation.
+  let lead = false;
   // Muted: Gemini's voice is dropped, nothing is typed, and no tool runs except unmute.
   // Muting by voice keeps the mic open so "unmute" can be heard; the page's Mute button
   // also stops the mic in the browser, and then only the button can unmute.
@@ -98,8 +102,9 @@ wss.on('connection', (ws: WebSocket) => {
     }
     if (name === 'set_mode') {
       if (!['talk', 'agent', 'chrome', 'typing'].includes(args.mode as string)) return { error: 'Unknown mode.' };
+      if (args.mode === mode) return { output: `Already in ${mode} mode.` }; // a "computer" command got there first
       if (mode === 'typing') await dictation.leave();
-      mode = args.mode as string;
+      mode = args.mode as Mode;
       send({ type: 'mode', mode });
       return { output: `Now in ${args.mode} mode.` };
     }
@@ -166,6 +171,54 @@ wss.on('connection', (ws: WebSocket) => {
     return { output: await worker.run(args.task) };
   };
 
+  // Types a piece of speech in typing mode.
+  const dictate = (text: string) => {
+    if (lead) {
+      text = text.replace(/^[\s.,!?]*(mode\b[\s.,!?]*)?/i, '');
+      lead = !text;
+    }
+    if (text) dictation.hear(text);
+  };
+
+  // Acts on a "computer" command. Gemini is told what happened, since the app did it without it.
+  // The mode changes before this returns, so the words that follow land in the right place.
+  const obey = (command: Command, rest: string, language?: Language) => {
+    console.log('[command]', command, language?.name ?? '');
+    const wasTyping = mode === 'typing';
+    if (command === 'language') {
+      if (wasTyping) dictation.take(COMMAND);
+      gemini?.setLanguage(language!);
+      send({ type: 'language', name: language!.name });
+      return;
+    }
+    const next: Mode = command === 'mute' ? mode : command === 'stop' || command === 'apply' ? 'talk' : command;
+    if (wasTyping) dictation.take(COMMAND, next !== 'typing'); // the command's own words were typed; remove them
+    if (next !== mode) {
+      mode = next;
+      send({ type: 'mode', mode });
+    }
+    const note = (did: string) => gemini?.tell(`(Note from the app: the developer said "computer, ${command}". ${did})`);
+    if (command === 'mute') {
+      setMuted(true);
+      return note('The app has muted you. Say nothing and do nothing until you are told you are unmuted.');
+    }
+    if (command === 'stop') {
+      const stopped = [writer.cancel(), browser.cancel(), typist.cancel()].some(Boolean);
+      return note(`The app ${stopped ? "stopped Claude's work" : 'found Claude was not working on anything'} and is now in talk mode. Do not call stop_claude or set_mode. Confirm in three words or fewer.`);
+    }
+    if (command === 'apply') {
+      return note('The app is now in talk mode. They want a job application filled out: ask which resume to attach, unless they named one just now, then call fill_application.');
+    }
+    if (command === 'typing') {
+      if (!wasTyping) {
+        lead = true;
+        dictate(rest);
+      }
+      return note('The app is now in typing mode. Do not call set_mode. Stay silent.');
+    }
+    note(`The app is now in ${command} mode. Do not call set_mode. Confirm in three words or fewer.`);
+  };
+
   ws.on('message', (data: Buffer, isBinary: boolean) => {
     if (isBinary) {
       if (data[0] === TAG_AUDIO) gemini?.sendAudio(data.subarray(1));
@@ -201,7 +254,13 @@ wss.on('connection', (ws: WebSocket) => {
             return;
           }
           send({ type: 'transcript', role, text });
-          if (mode === 'typing' && role === 'user') dictation.hear(text);
+          if (role !== 'user') return;
+          if (mode === 'typing') dictate(text);
+          heard = (heard + text).slice(-80);
+          const found = findCommand(heard);
+          if (!found) return;
+          heard = '';
+          obey(found.command, found.rest, found.language);
         },
         turnComplete: () => send({ type: 'turnComplete' }),
         notes: readMemory,
