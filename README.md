@@ -184,6 +184,15 @@ second made answers many seconds late.) After a page turn, give it a moment
 before asking: the new page goes out once the screen has been still for about
 half a second, and at most every three seconds.
 
+### Highlighting what you mean
+
+Select text on the shared screen and ask "what does this mean?" or "explain
+this". Gemini takes the highlighted text as what you are asking about. Selecting
+changes the screen, so a new picture is sent; give it a moment after you let go
+of the mouse before you ask (up to three seconds if the page has just changed).
+A highlight of only a few letters may be too small to count as a change, so
+select at least a word or two.
+
 ### Background noise
 
 The page silences steady background noise and beeps before the sound leaves your

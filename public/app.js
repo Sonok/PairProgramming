@@ -11,8 +11,10 @@ const LOOK_MS = 250; // how often the screen is checked for changes
 const FRAME_GAP_MS = 3000; // at least this long between sent frames
 const FRAME_SETTLE_MS = 600; // the screen must hold still this long before it is sent...
 const FRAME_FORCE_MS = 8000; // ...unless it never holds still (a video, steady typing)
-const CHANGED = 0.1; // how different a thumbnail must be from the sent one (0 to 255, averaged)
-const MOVING = 0.02; // how different from the last look counts as still moving
+// How different a thumbnail must be from the sent one (0 to 255, averaged). Low enough
+// that highlighting a word or two counts; a blinking cursor stays well under it.
+const CHANGED = 0.03;
+const MOVING = 0.01; // how different from the last look counts as still moving
 const FRAME_MAX = 1280; // longest side of a sent frame, in pixels
 const STATUS_TEXT = {
   idle: 'Not started',
