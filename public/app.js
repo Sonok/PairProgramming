@@ -198,7 +198,10 @@ function difference(a, b) {
 // cannot tell where it stops, so it gets the highlighted words by themselves as well.
 // `small` is the scaled frame, used to find the highlight; `full` is the screen at full
 // size, which the words are copied from so they stay sharp.
-const SELECTION = [179, 215, 255]; // the macOS text selection colour, in light mode
+// The macOS text selection colour in light mode is about (179, 215, 255). A screen capture
+// does not reproduce colours exactly, so this takes any pale blue near it: bright in blue,
+// with green in between and red clearly lowest.
+const isSelection = (r, g, b) => b > 215 && b - r > 40 && b - r < 110 && g - r > 15 && g - r < 62 && b - g > 15 && b - g < 68;
 function highlighted(small, full) {
   const { width, height } = small;
   const pixels = small.getContext('2d').getImageData(0, 0, width, height).data;
@@ -207,7 +210,7 @@ function highlighted(small, full) {
   for (let y = 0; y < height; y++) {
     let from = -1, to = -1, count = 0;
     for (let x = 0, i = y * width * 4; x < width; x++, i += 4) {
-      if (Math.abs(pixels[i] - SELECTION[0]) > 15 || Math.abs(pixels[i + 1] - SELECTION[1]) > 13 || Math.abs(pixels[i + 2] - SELECTION[2]) > 13) continue;
+      if (!isSelection(pixels[i], pixels[i + 1], pixels[i + 2])) continue;
       if (from < 0) from = x;
       to = x;
       count++;

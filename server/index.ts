@@ -237,7 +237,10 @@ wss.on('connection', (ws: WebSocket) => {
         gemini?.sendVideo(data.subarray(1));
         lastFrame = Buffer.from(data.subarray(1));
       }
-      else if (data[0] === TAG_HIGHLIGHT && !muted) gemini?.sendVideo(data.subarray(1));
+      else if (data[0] === TAG_HIGHLIGHT && !muted) {
+        console.log('[highlight] close-up sent,', data.length - 1, 'bytes');
+        gemini?.sendVideo(data.subarray(1));
+      }
       return;
     }
     const msg = JSON.parse(data.toString());

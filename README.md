@@ -196,9 +196,10 @@ select at least a word or two.
 Gemini can read a highlight on the full screen but is poor at seeing where it
 ends, so the page also sends it a close-up with only the highlighted words. That
 close-up is shown under the screen preview, so you can check what it was given.
-This looks for the standard light blue macOS selection colour. With a different
-accent colour or in dark mode no close-up is sent, and Gemini goes by the full
-screen alone.
+This looks for a pale blue like the standard macOS selection colour. With a
+different accent colour or in dark mode no close-up is sent, and Gemini goes by
+the full screen alone. If you highlight something and no close-up appears under
+the preview within a few seconds, the highlight was not recognised.
 
 ### Background noise
 
