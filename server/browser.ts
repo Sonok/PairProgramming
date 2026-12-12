@@ -27,7 +27,7 @@ async function holdOpen(url: string) {
 // Starts the browser control server if needed and resolves with its address.
 export function browserUrl(port: number): Promise<string> {
   if (ready && server?.exitCode === null) return ready;
-  // It may only attach files from its own folder, so it runs in uploads/: a web page
+  // It can only reach files in its own folder, so it runs in uploads/: a web page
   // cannot talk it into uploading anything else from this machine.
   mkdirSync(UPLOADS, { recursive: true });
   const child = (server = spawn(
@@ -35,6 +35,7 @@ export function browserUrl(port: number): Promise<string> {
     [
       CLI, '--port', String(port), '--host', '127.0.0.1', '--browser', 'chrome', '--user-data-dir', PROFILE, '--shared-browser-context',
       '--ignore-roots', '--output-dir', path.join(ROOT, '.playwright-mcp'),
+      '--codegen', 'none', // shorter replies to every action: Claude reads them all
     ],
     { stdio: 'ignore', cwd: UPLOADS },
   ));

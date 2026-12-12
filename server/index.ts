@@ -140,6 +140,7 @@ wss.on('connection', (ws: WebSocket) => {
       if (browser.busy) return { error: 'Claude is still working in the browser. Wait for it, or stop it first.' };
       const site = typeof args.site === 'string' && args.site.trim() ? args.site.trim() : undefined;
       const extra = typeof args.notes === 'string' && args.notes.trim() ? args.notes.trim() : undefined;
+      browser.startOver(); // the form is found in the window, not in what Claude did before
       return { output: await browser.run(applicationTask(site, extra), undefined, `Fill out the job application${site ? ` at ${site}` : ' that is open'}`) };
     }
     const worker = name === 'write_with_claude' ? writer : name === 'use_browser' ? browser : undefined;

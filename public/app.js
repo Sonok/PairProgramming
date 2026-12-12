@@ -258,4 +258,22 @@ function addClaude(agent, kind, text) {
   line.append(document.createTextNode(text));
   box.append(line);
   box.scrollTop = box.scrollHeight;
+  if ((kind === 'done' || kind === 'error') && agent !== 'typing') chime(kind === 'done');
+}
+
+// A short tone when Claude finishes a task, so you know without watching: two rising
+// notes for done, one low note for failed.
+function chime(ok) {
+  if (!playCtx || muted) return;
+  (ok ? [660, 880] : [220]).forEach((pitch, i) => {
+    const tone = playCtx.createOscillator();
+    const volume = playCtx.createGain();
+    const at = playCtx.currentTime + i * 0.14;
+    tone.frequency.value = pitch;
+    volume.gain.setValueAtTime(0.12, at);
+    volume.gain.exponentialRampToValueAtTime(0.001, at + 0.25);
+    tone.connect(volume).connect(playCtx.destination);
+    tone.start(at);
+    tone.stop(at + 0.25);
+  });
 }

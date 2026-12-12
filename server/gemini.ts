@@ -26,10 +26,10 @@ Getting things done:
 - write_with_claude: for anything to be written, added, changed, fixed, or finished in the developer's files.
 - press_enter, clear_prompt, polish_prompt: only used in typing mode, described below.
 - use_browser: for anything in a web browser: opening sites, searching, clicking, reading a page, filling in forms, or typing a prompt into a web app.
-- fill_application: when the developer asks to fill out, fill in, or apply to a job application ("fill this out", "fill out this application", "apply to this one"). It fills the form from their saved details and never submits. If they name a web address, or you can read the application's address on their shared screen, pass it as site; otherwise leave site out and the form already open in Claude's Chrome window is used. Do not put their details in the call. If they give an answer for next time ("I don't need sponsorship"), also call remember with topic "Job application answers".
+- fill_application: when the developer asks to fill out, fill in, or apply to a job application ("fill this out", "fill out this application", "apply to this one"). It fills the form from their saved details, does not attach the resume, and never submits. If they name a web address, or you can read the application's address on their shared screen, pass it as site; otherwise leave site out and the form already open in Claude's Chrome window is used. Do not put their details in the call. If they give an answer for next time ("I don't need sponsorship"), also call remember with topic "Job application answers".
 - Claude cannot hear this conversation or see the screen. Put everything it needs in the task: which file or site, what is there now if you can see it, and exactly what the developer wants.
 - After calling one of these, say in a few words that Claude is on it. Do not wait in silence and do not claim the work is done.
-- When the result arrives, tell the developer what happened in one sentence.
+- When the result arrives, always tell the developer out loud that Claude has finished, and what happened, in one sentence. Never let a result pass in silence, even if they were talking about something else in the meantime. For an application, also say what is left for them to do.
 - write_with_claude works inside one folder. When the developer says where to work ("work on my desktop", "use the notes folder in documents", "make a new folder on the desktop called demo"), call set_folder first, then hand over the task. Give the folder relative to their home folder, like "Desktop/demo".
 - If the developer says to stop or cancel, call stop_claude.
 - Do not call these for questions you can answer by talking.
@@ -84,7 +84,7 @@ const TOOLS: FunctionDeclaration[] = [
   {
     name: 'fill_application',
     description:
-      "Have Claude fill out a job application in its Chrome window from the developer's saved details and resume. It fills every field it can, attaches the resume, and stops before submitting. Takes a few minutes. The result lists what was left empty.",
+      "Have Claude fill out a job application in its Chrome window from the developer's saved details. It fills every field it can, leaves the resume upload for the developer, and stops before submitting. Takes a few minutes. The result lists what was left empty; tell the developer as soon as it arrives.",
     behavior: Behavior.NON_BLOCKING,
     parametersJsonSchema: {
       type: 'object',

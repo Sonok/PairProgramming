@@ -192,13 +192,14 @@ saved while you are muted or in typing mode.
 
 ## Filling out job applications
 
-Say **"fill out this application"** and Claude fills in the form for you, attaches
-your resume, and stops before the submit button. You look it over and submit it
-yourself.
+Say **"fill out this application"** and Claude fills in the form for you and stops
+before the submit button. It does not attach your resume: you add that, look the
+form over, and submit it yourself. You are told out loud when it has finished, and
+the page plays a short tone.
 
 1. One-time setup: copy `applicant.example.md` to `applicant.md` and fill it in
-   (contact details, answers to the usual questions, your resume as text). Put your
-   resume PDF in the `uploads/` folder. Both are kept out of git.
+   (contact details, answers to the usual questions, your resume as text). It is
+   kept out of git.
 2. Get the application into Claude's Chrome window. Either say "open" and the
    address, or say "chrome mode, open google" once to bring the window up and then
    browse to the application yourself in that window. Log in by hand if the site
@@ -255,7 +256,7 @@ for it, including what it sees on your screen.
 | `server/dictation.ts` | Typing mode: types your words as they arrive and handles "send it", "scratch that", and "clean it up". |
 | `server/memory.ts` | Reads and updates `memory.md`, the agent's private notes about you. |
 | `server/workspace.ts` | Tracks the folder Claude writes in, and checks a folder chosen by voice. |
-| `server/apply.ts` | Builds the job-application task from `applicant.md`, your notes, and the files in `uploads/`. |
+| `server/apply.ts` | Builds the job-application task from `applicant.md` and your notes. |
 | `server/browser.ts` | Starts the Chrome window for chrome mode (through Playwright) and keeps it open between tasks. |
 | `public/app.js` | Captures the mic and screen, plays Gemini's audio, and draws the transcript. |
 | `public/worklets/` | Audio code that downsamples the mic and plays back Gemini's voice. |
