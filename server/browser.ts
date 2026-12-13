@@ -2,7 +2,7 @@
 // between tasks, with its own profile folder so logins there are remembered.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { connect } from 'node:net';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -11,6 +11,15 @@ import { UPLOADS } from './apply.ts';
 const ROOT = path.join(import.meta.dirname, '..');
 const CLI = path.join(ROOT, 'node_modules', '@playwright', 'mcp', 'cli.js');
 const PROFILE = path.join(ROOT, '.browser-profile');
+
+// What Chrome saves only to load pages faster next time. It grows to hundreds of megabytes
+// and nothing is lost without it, so it is cleared each time the window is started.
+// Logins live elsewhere in the profile (cookies and site storage) and are kept.
+const CACHES = ['Cache', 'Code Cache', 'GPUCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'Service Worker/CacheStorage', 'Service Worker/ScriptCache'];
+function clearCaches() {
+  for (const name of CACHES) rmSync(path.join(PROFILE, 'Default', name), { recursive: true, force: true });
+  rmSync(path.join(PROFILE, 'GraphiteDawnCache'), { recursive: true, force: true });
+}
 
 let server: ChildProcess | undefined;
 let ready: Promise<string> | undefined;
@@ -30,6 +39,7 @@ export function browserUrl(port: number): Promise<string> {
   // It can only reach files in its own folder, so it runs in uploads/: a web page
   // cannot talk it into uploading anything else from this machine.
   mkdirSync(UPLOADS, { recursive: true });
+  clearCaches();
   const child = (server = spawn(
     process.execPath,
     [

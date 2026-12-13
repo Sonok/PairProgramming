@@ -23,7 +23,9 @@ interface Found {
   changed: number; // when it was last modified
 }
 
-// Every PDF and Word file in those folders, a few levels deep, newest first.
+const RESUME_MAX_BYTES = 5_000_000; // anything larger is a book or a scan, not a resume
+
+// Every PDF and Word file of resume size in those folders, a few levels deep, newest first.
 function documents(): Found[] {
   const found: Found[] = [];
   const walk = (folder: string, depth: number) => {
@@ -40,7 +42,8 @@ function documents(): Found[] {
         if (depth < 4) walk(file, depth + 1);
       } else if (/\.(pdf|docx?)$/i.test(entry.name)) {
         try {
-          found.push({ file, changed: statSync(file).mtimeMs });
+          const info = statSync(file);
+          if (info.size <= RESUME_MAX_BYTES) found.push({ file, changed: info.mtimeMs });
         } catch {}
       }
     }

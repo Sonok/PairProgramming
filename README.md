@@ -245,7 +245,8 @@ In every mode:
   remembers earlier tasks in the session, and the Chrome window stays open
   between tasks.
 - The Chrome window uses its own profile (the `.browser-profile/` folder), not
-  your everyday Chrome. If a site needs a login, log in by hand in that window
+  your everyday Chrome. Its page cache is cleared each time the window starts, so
+  the folder stays small; logins are kept. If a site needs a login, log in by hand in that window
   once and it is remembered. Claude is told never to type passwords.
 
 ## Memory
