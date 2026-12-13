@@ -214,10 +214,10 @@ Gemini speaks English and takes what you say as English, and does not change on 
 own: its voice and the speech recognizer are both set to English when it connects,
 and it is told to ignore requests to change that are made in passing. To change it, say "computer" and the language: "computer, Spanish", "computer,
 Hindi". Say "computer, English" to come back. The connection restarts for a second
-when you do, and the conversation carries over. Every session starts in English.
+when you do, and Gemini forgets the conversation so far (not its notes about you). Every session starts in English.
 
 The languages are English, Spanish, French, German, Italian, Portuguese, Hindi,
-Bengali, Tamil, Telugu, Marathi, Gujarati, Japanese, Korean, Mandarin, Arabic,
+Bengali, Tamil, Telugu, Marathi, Gujarati, Odia, Japanese, Korean, Mandarin, Arabic,
 Russian, Dutch, Polish, Turkish, Vietnamese, Indonesian, and Thai. To add one, put
 its name and code in `LANGUAGES` in `server/commands.ts`.
 

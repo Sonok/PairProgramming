@@ -227,11 +227,13 @@ export class GeminiLive {
     this.session = undefined;
   }
 
-  // Changes the language Gemini speaks and listens for. It is fixed when a connection
-  // starts, so this moves to a new connection; the conversation carries over.
+  // Changes the language Gemini speaks and listens for. It is fixed when a session starts,
+  // and a resumed session keeps its old language, so this starts a new session: Gemini
+  // forgets the conversation so far, but not its notes about the developer.
   setLanguage(language: Language) {
     if (language.code === this.language.code) return;
     this.language = language;
+    this.handle = undefined;
     if (this.generation && !this.stopped) void this.connect(); // only once a session has been started
   }
 
