@@ -165,6 +165,14 @@ function lookAt(source, width, height) {
   const now = performance.now();
   if (now - lastLook < LOOK_MS) return;
   lastLook = now;
+  // Compare a small copy first. The copies that get sent are only made when the screen
+  // differs from what Gemini has, so an unchanged page costs almost nothing.
+  const look = thumbnail(source);
+  if (!seen || difference(look, seen) > MOVING) changedAt = now;
+  seen = look;
+  stale = !sent || difference(look, sent) > CHANGED;
+  if (!stale) return;
+
   const scale = Math.min(1, FRAME_MAX / Math.max(width, height));
   const w = Math.round(width * scale);
   const h = Math.round(height * scale);
@@ -172,16 +180,12 @@ function lookAt(source, width, height) {
   shot.getContext('2d', { willReadFrequently: true }).drawImage(source, 0, 0, w, h);
   if (sharp?.width !== width || sharp.height !== height) sharp = new OffscreenCanvas(width, height);
   sharp.getContext('2d').drawImage(source, 0, 0);
-
-  const look = thumbnail(shot);
-  if (!seen || difference(look, seen) > MOVING) changedAt = now;
-  seen = look;
-  stale = !sent || difference(look, sent) > CHANGED;
 }
 
 // A small copy of the picture, for comparing. Small changes such as a blinking cursor
 // or a ticking clock barely show in it, so they do not count as a new screen.
 const thumb = new OffscreenCanvas(160, 90).getContext('2d', { willReadFrequently: true });
+thumb.imageSmoothingQuality = 'high'; // average the screen down, rather than sampling a few of its pixels
 function thumbnail(picture) {
   thumb.drawImage(picture, 0, 0, 160, 90);
   return thumb.getImageData(0, 0, 160, 90).data;
@@ -259,6 +263,7 @@ function highlighted(small, full) {
 // Makes the next look count as new, for when Gemini may have missed the last frame.
 function sendScreenAgain() {
   sent = undefined;
+  lastLook = 0;
   stale = !!shot;
 }
 

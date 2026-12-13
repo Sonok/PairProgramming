@@ -8,3 +8,6 @@ memory.md
 applicant.md
 uploads
 *.pdf
+.DS_Store
+native/keys
+.server.log.build

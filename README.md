@@ -336,6 +336,7 @@ for it, including what it sees on your screen.
 | `server/claude.ts` | Runs tasks in Claude Code through the Agent SDK. Defines the two workers and what each is allowed to do. |
 | `server/commands.ts` | The "computer" commands: the words that can follow "computer" and what each means. |
 | `server/typing.ts` | Sends keystrokes to the frontmost app: typing, backspace, and Return. |
+| `native/keys.swift` | The small native program that presses the keys. `bin/pair` compiles it the first time; without it typing mode falls back to `osascript`, which is slower. |
 | `server/dictation.ts` | Typing mode: types your words as they arrive and handles "send it", "scratch that", and "clean it up". |
 | `server/memory.ts` | Reads and updates `memory.md`, the agent's private notes about you. |
 | `server/workspace.ts` | Tracks the folder Claude writes in, and checks a folder chosen by voice. |

@@ -34,6 +34,12 @@ start() {
     nvm use >/dev/null || { echo "Run 'nvm install' in $DIR first."; return 1; }
   fi
   [[ -d node_modules ]] || npm install || return 1
+  # The typing helper is compiled once, and again whenever its source changes. If that
+  # fails (no Swift compiler), typing mode still works, a little slower.
+  if [[ ! -x native/keys || native/keys.swift -nt native/keys ]] && command -v swiftc >/dev/null; then
+    echo "Building the typing helper..."
+    swiftc -O native/keys.swift -o native/keys 2>>"$LOG.build" || echo "Could not build it (see $LOG.build). Typing mode will use the slower way."
+  fi
   PORT=$PORT nohup node_modules/.bin/tsx server/index.ts >"$LOG" 2>&1 &!
   for i in {1..40}; do
     [[ -n $(server_pid) ]] && { echo "Started at $URL"; return 0; }

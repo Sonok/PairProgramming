@@ -1,8 +1,58 @@
 // Types into whatever app is in front, as if from your keyboard. This is how
 // typing mode writes for you while you talk. macOS only.
-import { execFile } from 'node:child_process';
+//
+// Keys go through a small native helper (native/keys.swift) that stays running, so a
+// burst of words costs a millisecond or two. Without the helper built, each action
+// runs a new osascript process instead, which works but takes about a fifth of a second.
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { createInterface } from 'node:readline';
 
-// Each script does one thing in the frontmost app and returns that app's name.
+type Action = { op: 'type'; text: string } | { op: 'backspace'; count: number } | { op: 'return' };
+
+const BLOCKED =
+  'macOS blocked the typing. In System Settings, open Privacy & Security, then Accessibility, and switch on the app this server runs in (your terminal or editor). Then try again.';
+const HELPER = path.join(import.meta.dirname, '..', 'native', 'keys');
+
+let queue: Promise<unknown> = Promise.resolve(); // one action at a time, in order
+let waiting: { text: string; done: Promise<string> } | undefined; // typing that has not started yet
+
+// The running helper, and the reply the current action is waiting for.
+let helper: ChildProcessWithoutNullStreams | undefined;
+let answer: { resolve(app: string): void; reject(err: Error): void } | undefined;
+let helperFailed = !existsSync(HELPER); // from then on, osascript is used
+
+function startHelper() {
+  const child = spawn(HELPER);
+  const stopped = (why: string) => {
+    if (helper !== child) return;
+    helper = undefined;
+    helperFailed = true;
+    answer?.reject(new Error(`The typing helper stopped (${why}). Say it again.`));
+    answer = undefined;
+  };
+  child.on('error', (err) => stopped(err.message));
+  child.on('exit', (code) => stopped(`code ${code}`));
+  child.stdin.on('error', () => {}); // a write to a helper that just died; 'exit' reports it
+  createInterface({ input: child.stdout }).on('line', (line) => {
+    const reply = JSON.parse(line) as { app?: string; error?: string };
+    if (reply.error) answer?.reject(new Error(reply.error === 'not allowed' ? BLOCKED : reply.error));
+    else answer?.resolve(reply.app ?? '');
+    answer = undefined;
+  });
+  return child;
+}
+
+function viaHelper(action: Action): Promise<string> {
+  return new Promise((resolve, reject) => {
+    helper ??= startHelper();
+    answer = { resolve, reject };
+    helper.stdin.write(`${JSON.stringify(action)}\n`);
+  });
+}
+
+// The slower way: each script does one thing in the frontmost app and returns that app's name.
 const script = (action: string) => [
   '-e', 'on run argv',
   '-e', 'tell application "System Events"',
@@ -12,32 +62,30 @@ const script = (action: string) => [
   '-e', 'return frontApp',
   '-e', 'end run',
 ];
-const TYPE = script('keystroke (item 1 of argv)');
-const BACKSPACE = script('repeat (item 1 of argv) as integer times\nkey code 51\nend repeat');
-const RETURN_KEY = script('key code 36');
+const SCRIPTS = {
+  type: script('keystroke (item 1 of argv)'),
+  backspace: script('repeat (item 1 of argv) as integer times\nkey code 51\nend repeat'),
+  return: script('key code 36'),
+};
 
-let queue: Promise<unknown> = Promise.resolve(); // one action at a time, in order
-let waiting: { text: string; done: Promise<string> } | undefined; // typing that has not started yet
+function viaScript(action: Action): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const arg = action.op === 'type' ? action.text : action.op === 'backspace' ? String(action.count) : undefined;
+    execFile('osascript', arg === undefined ? SCRIPTS[action.op] : [...SCRIPTS[action.op], '--', arg], (err, stdout, stderr) => {
+      if (!err) return resolve(stdout.trim());
+      const reason = stderr || err.message;
+      reject(new Error(/not allowed|1002|-1743|-25211/.test(reason) ? BLOCKED : reason));
+    });
+  });
+}
 
-function send(args: string[], value?: string | (() => string)): Promise<string> {
-  const result = queue.then(
-    () =>
-      new Promise<string>((resolve, reject) => {
-        if (process.platform !== 'darwin') return reject(new Error('Typing for you only works on macOS.'));
-        const arg = typeof value === 'function' ? value() : value;
-        execFile('osascript', arg === undefined ? args : [...args, '--', arg], (err, stdout, stderr) => {
-          if (!err) return resolve(stdout.trim());
-          const reason = stderr || err.message;
-          reject(
-            new Error(
-              /not allowed|1002|-1743|-25211/.test(reason)
-                ? 'macOS blocked the typing. In System Settings, open Privacy & Security, then Accessibility, and switch on the app this server runs in (your terminal or editor). Then try again.'
-                : reason,
-            ),
-          );
-        });
-      }),
-  );
+// Runs one action after the ones before it. `action` is worked out only when its turn
+// comes, so typing that piled up in the meantime goes out together.
+function send(action: () => Action): Promise<string> {
+  const result = queue.then(() => {
+    if (process.platform !== 'darwin') throw new Error('Typing for you only works on macOS.');
+    return helperFailed ? viaScript(action()) : viaHelper(action());
+  });
   queue = result.catch(() => {});
   return result;
 }
@@ -52,9 +100,9 @@ export function typeText(text: string): Promise<string> {
     return waiting.done;
   }
   const batch = (waiting = { text: clean, done: Promise.resolve('') });
-  batch.done = send(TYPE, () => {
+  batch.done = send(() => {
     if (waiting === batch) waiting = undefined;
-    return batch.text;
+    return { op: 'type', text: batch.text };
   });
   return batch.done;
 }
@@ -62,11 +110,11 @@ export function typeText(text: string): Promise<string> {
 // Deletes the last `count` characters before the cursor.
 export function backspace(count: number): Promise<string> {
   waiting = undefined; // later typing must come after this
-  return count > 0 ? send(BACKSPACE, String(count)) : Promise.resolve('');
+  return count > 0 ? send(() => ({ op: 'backspace', count })) : Promise.resolve('');
 }
 
 // Presses Return, which sends whatever is on the prompt line.
 export function pressReturn(): Promise<string> {
   waiting = undefined;
-  return send(RETURN_KEY);
+  return send(() => ({ op: 'return' }));
 }
