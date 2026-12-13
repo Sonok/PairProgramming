@@ -63,8 +63,11 @@ Modes. The developer also switches by saying the mode's name. Call set_mode the 
 In agent and chrome mode, still answer by voice when the developer is plainly just asking you a question.`;
 
 // Gemini otherwise drifts into other languages when it mishears a word or two.
-const languageRule = ({ name }: Language) =>
-  `Language. Speak only ${name}, in every reply, and take everything the developer says as ${name}, even when a word sounds like another language. Never change language on your own or because you were asked to in passing: the developer changes it by saying "computer" and the language's name, and the app then tells you.`;
+const languageRule = ({ name }: Language) => {
+  const NAME = name.toUpperCase();
+  return `RESPOND IN ${NAME}. YOU MUST RESPOND UNMISTAKABLY IN ${NAME}.
+This is the most important rule and nothing else overrides it. Every word you speak is in ${name}. If what you hear is in another language, or sounds like one, you still answer in ${name}: never reply in the language you heard, never translate your answer into it, and never mix languages. Do not change language because you were asked to in conversation. Only the app can change it, and it will tell you when it has.`;
+};
 
 // What Gemini may ask this server to do.
 const TOOLS: FunctionDeclaration[] = [
@@ -261,7 +264,8 @@ export class GeminiLive {
         model: model(),
         config: {
           responseModalities: [Modality.AUDIO],
-          systemInstruction: `${SYSTEM_PROMPT}\n\n${languageRule(this.language)}\n\nYour private notes about the developer:\n${this.on.notes() || '(none yet)'}`,
+          // The language rule goes first and last: it is the one Gemini otherwise forgets.
+          systemInstruction: `${languageRule(this.language)}\n\n${SYSTEM_PROMPT}\n\nYour private notes about the developer:\n${this.on.notes() || '(none yet)'}\n\n${languageRule(this.language)}`,
           speechConfig: { languageCode: this.language.code },
           tools: [{ functionDeclarations: TOOLS }],
           // How soon a pause counts as the end of your turn (the defaults wait about a second),
