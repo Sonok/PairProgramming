@@ -9,7 +9,7 @@ import { browserUrl, stopBrowser } from './browser.ts';
 import { browserConfig, ClaudeWorker, typistConfig, writerConfig } from './claude.ts';
 import { COMMAND, findCommand, type Command, type Language, type Mode } from './commands.ts';
 import { Dictation } from './dictation.ts';
-import { onHold, showBar } from './typing.ts';
+import { flash, onHold, showBar } from './typing.ts';
 import { forget, memoryFile, readMemory, remember } from './memory.ts';
 import { GeminiLive, model } from './gemini.ts';
 import { chooseFolder, currentFolder } from './workspace.ts';
@@ -51,11 +51,18 @@ wss.on('connection', (ws: WebSocket) => {
   // and says when sharing stops.
   let lastFrame: Buffer | undefined;
   let mode: Mode = 'talk';
+  let lastMissed = '';
   let heard = ''; // the developer's latest words, watched for "computer" commands
   // Typing mode was just started by a command: the tail of the command ("mode", a full stop) is not dictation.
   let lead = false;
   // "Computer, quiet": the rest of what Gemini is saying is dropped.
   let hush = false;
+  // Says back what a command did: the words show at the bottom of the screen for a moment,
+  // and with `aloud` the page speaks them, for when Gemini cannot confirm it itself.
+  const announce = (text: string, aloud = false) => {
+    flash(text);
+    send({ type: 'ack', text, aloud });
+  };
   // Noise mode (push-to-talk), for noisy places: the mic reaches Gemini only while the
   // button on the bar at the bottom of the screen is switched on, or the right Option key
   // is held. The rest of the time it gets silence, so nothing around you is heard at all.
@@ -69,6 +76,7 @@ wss.on('connection', (ws: WebSocket) => {
     holdToTalk = on && !!stopHold;
     if (stopHold) showBar(holdToTalk);
     send({ type: 'talk', holdToTalk, holding, unavailable: on && !stopHold });
+    if (stopHold) announce(holdToTalk ? 'Noise mode on' : 'Hands free', true);
   };
   // Muted: Gemini's voice is dropped, nothing is typed, and no tool runs except unmute.
   // Muting by voice keeps the mic open so "unmute" can be heard; the page's Mute button
@@ -116,6 +124,7 @@ wss.on('connection', (ws: WebSocket) => {
     if (name === 'mute') {
       if (mode === 'typing') await dictation.pause();
       setMuted(true);
+      announce('Muted', true);
       return { output: 'Muted. Say nothing and do nothing until the developer says unmute.' };
     }
     if (name === 'set_mode') {
@@ -124,6 +133,7 @@ wss.on('connection', (ws: WebSocket) => {
       if (mode === 'typing') await dictation.leave();
       mode = args.mode as Mode;
       send({ type: 'mode', mode });
+      announce(`${mode[0].toUpperCase()}${mode.slice(1)} mode`);
       return { output: `Now in ${args.mode} mode.` };
     }
     if (name === 'set_folder') {
@@ -207,6 +217,7 @@ wss.on('connection', (ws: WebSocket) => {
       if (wasTyping) dictation.take(COMMAND);
       gemini?.setLanguage(language!);
       send({ type: 'language', name: language!.name });
+      announce(language!.name, true);
       return;
     }
     if (command === 'quiet' || command === 'stop') {
@@ -231,15 +242,18 @@ wss.on('connection', (ws: WebSocket) => {
     const note = (did: string) => gemini?.tell(`(Note from the app: the developer said "computer, ${command}". ${did})`);
     if (command === 'mute') {
       setMuted(true);
+      announce('Muted', true);
       return note('The app has muted you. Say nothing and do nothing until you are told you are unmuted.');
     }
     if (command === 'stop') {
       const stopped = [writer.cancel(), browser.cancel(), typist.cancel()].some(Boolean);
+      announce(stopped ? 'Stopped' : 'Talk mode');
       return note(`The app ${stopped ? "stopped Claude's work" : 'found Claude was not working on anything'} and is now in talk mode. Do not call stop_claude or set_mode. Confirm in three words or fewer.`);
     }
     if (command === 'apply') {
       return note('The app is now in talk mode. They want a job application filled out: ask which resume to attach, unless they named one just now, then call fill_application.');
     }
+    announce(`${next[0].toUpperCase()}${next.slice(1)} mode`);
     if (command === 'typing') {
       if (!wasTyping) {
         lead = true;
@@ -290,6 +304,7 @@ wss.on('connection', (ws: WebSocket) => {
             heardWhileMuted = (heardWhileMuted + text).slice(-200);
             if (!/\bun[\s-]?mute/i.test(heardWhileMuted)) return;
             setMuted(false);
+            announce('Unmuted');
             gemini?.tell('(Note from the app: the developer said unmute. You are no longer muted. Say "I\'m back".)');
             return;
           }
@@ -298,7 +313,13 @@ wss.on('connection', (ws: WebSocket) => {
           if (mode === 'typing') dictate(text);
           heard = (heard + text).slice(-80);
           const found = findCommand(heard);
-          if (!found) return;
+          if (!found) {
+            // "Computer" and then a word that is not a command: logged, so a command the
+            // recognizer keeps writing down wrongly can be found and added.
+            const missed = heard.match(/\bcomputer\W+\w+\W+\w*/i)?.[0];
+            if (missed && missed !== lastMissed) console.log('[heard, not a command]', (lastMissed = missed));
+            return;
+          }
           heard = '';
           obey(found.command, found.rest, found.language);
         },

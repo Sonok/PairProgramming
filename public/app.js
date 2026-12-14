@@ -90,7 +90,7 @@ async function start() {
   const capture = new AudioWorkletNode(captureCtx, 'pcm-capture');
   capture.port.onmessage = (e) => {
     showLevel(new Int16Array(e.data));
-    for (const chunk of gate(new Int16Array(e.data))) if (!micOff) sendBinary(TAG_AUDIO, chunk.buffer);
+    for (const chunk of gate(new Int16Array(e.data))) if (!micOff) sendBinary(TAG_AUDIO, performance.now() < deafUntil ? new ArrayBuffer(chunk.byteLength) : chunk.buffer);
     // Screen sending is driven from here, not a timer: browsers slow timers down
     // in background tabs, and this page is usually in the background.
     if (screenVideo?.videoWidth) lookAt(screenVideo, screenVideo.videoWidth, screenVideo.videoHeight);
@@ -346,6 +346,8 @@ function onServerMessage(e) {
   } else if (msg.type === 'mode') {
     setMode(msg.mode);
     tones([msg.mode === 'typing' ? 990 : 520]); // one high note: typing has started; one middle note: another mode
+  } else if (msg.type === 'ack') {
+    acknowledge(msg.text, msg.aloud);
   } else if (msg.type === 'talk') {
     if (msg.holdToTalk !== holdToTalk) tones([msg.holdToTalk ? 780 : 520]);
     holdToTalk = msg.holdToTalk;
@@ -380,6 +382,21 @@ function setMode(mode) {
   $('mode').dataset.mode = mode;
   const name = { talk: 'Talk mode', agent: 'Agent mode', chrome: 'Chrome mode', typing: 'Typing mode' }[mode];
   $('mode').textContent = muted ? `Muted (${name.toLowerCase()})` : name;
+}
+
+// Says back what a command did. The mode label jumps, and with `aloud` the words are
+// spoken by the browser, which works while muted and in typing mode, when Gemini is not
+// heard. The mic is sent as silence while it speaks, so its voice is not taken for yours.
+let deafUntil = 0;
+function acknowledge(text, aloud) {
+  $('mode').animate([{ transform: 'scale(1.35)' }, { transform: 'scale(1)' }], { duration: 500, easing: 'ease-out' });
+  if (!aloud || !window.speechSynthesis) return;
+  const say = new SpeechSynthesisUtterance(text);
+  say.rate = 1.15;
+  say.onstart = () => (deafUntil = performance.now() + 4000);
+  say.onend = say.onerror = () => (deafUntil = performance.now() + 250);
+  speechSynthesis.cancel(); // only the latest command is worth hearing
+  speechSynthesis.speak(say);
 }
 
 function showDetail(text) {

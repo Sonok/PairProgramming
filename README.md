@@ -32,6 +32,14 @@ when one is heard.
 | "computer, mute" | Mutes. Say "unmute" to come back. |
 | "computer, English" (or Spanish, Hindi, …) | Changes the language. See "Language". |
 
+Every command is acknowledged. What it did ("Typing mode", "Muted", "Odia") shows in
+large type at the bottom of the screen for a moment, over whatever app you are in.
+Muting, noise mode, and a change of language are also said aloud by the browser, since
+Gemini cannot confirm those itself; the mic is sent as silence while it speaks.
+
+If a command is not picked up, look in `pair logs` for a line starting
+`[heard, not a command]`: it shows what the recognizer wrote down after "computer".
+
 So to go from dictating to an application and back: "computer, apply", answer the
 resume question, and later "computer, typing". In typing mode the words of the
 command are removed from what was typed.

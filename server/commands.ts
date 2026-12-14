@@ -59,19 +59,26 @@ const LANGUAGES: Record<string, string> = {
   thai: 'th-TH',
 };
 // Other ways a language's name gets said or written down by the speech recognizer.
-const ALIASES: Record<string, string> = { oriya: 'odia', odiya: 'odia', oria: 'odia', chinese: 'mandarin' };
+// The recognizer is listening for English when "Odia" is said, so it often writes down the
+// nearest English it knows.
+const ALIASES: Record<string, string> = {
+  ...Object.fromEntries(
+    ['oriya', 'odiya', 'oria', 'odea', 'orea', 'oriah', 'odiah', 'odya', 'odisha', 'udia', 'audia', 'audio', 'o dia', 'oh dia', 'oh dear'].map((heard) => [heard, 'odia']),
+  ),
+  chinese: 'mandarin',
+};
 export const ENGLISH: Language = { name: 'English', code: LANGUAGES.english };
 
 // The speech recognizer may put a comma or a full stop after "computer". "Computer, speak
 // Spanish" and "computer, typing mode" work as well as the bare word.
-const ALL = [...Object.keys(WORDS), ...Object.keys(LANGUAGES), ...Object.keys(ALIASES)].join('|');
+const ALL = [...Object.keys(WORDS), ...Object.keys(LANGUAGES), ...Object.keys(ALIASES)].join('|').replaceAll(' ', '[\\s,-]+');
 export const COMMAND = new RegExp(`\\bcomputer[\\s.,!?:;-]*(?:(?:speak|language|mode)[\\s.,:-]+)?(${ALL})\\b`, 'i');
 
 // Finds a command in what was just heard. `rest` is whatever was said after it.
 export function findCommand(heard: string): { command: Command; rest: string; language?: Language } | undefined {
   const found = heard.match(COMMAND);
   if (!found) return undefined;
-  const said = found[1].toLowerCase();
+  const said = found[1].toLowerCase().replace(/[\s,-]+/g, ' ');
   const word = ALIASES[said] ?? said;
   const rest = heard.slice(found.index! + found[0].length);
   if (word in LANGUAGES) {

@@ -65,6 +65,13 @@ export function showBar(show: boolean) {
   helper.stdin.write(`${JSON.stringify({ op: 'bar', show })}\n`);
 }
 
+// Shows a few words at the bottom of the screen for a moment, over whatever app is in front.
+export function flash(text: string) {
+  if (helperFailed || process.platform !== 'darwin') return;
+  helper ??= startHelper();
+  helper.stdin.write(`${JSON.stringify({ op: 'flash', text })}\n`);
+}
+
 function viaHelper(action: Action): Promise<string> {
   return new Promise((resolve, reject) => {
     helper ??= startHelper();

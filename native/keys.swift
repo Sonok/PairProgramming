@@ -13,6 +13,7 @@
 // does the same for as long as it is held:
 //
 //   {"op":"bar","show":true}         shows or hides the bar (no reply)
+//   {"op":"flash","text":"Muted"}    shows the words above it for a moment (no reply)
 //
 // It writes {"hold":true} when you start being heard and {"hold":false} when you stop,
 // whichever app is in front, and {"bar":false} when you hide the bar yourself.
@@ -142,6 +143,60 @@ final class Bar: NSObject {
 }
 let bar = Bar()
 
+// A few words in large type at the bottom centre of the screen, gone after a moment: what
+// a spoken command just did. It cannot be clicked and is left out of screen sharing.
+final class Toast {
+  private var panel: NSPanel?
+  private let label = NSTextField(labelWithString: "")
+  private var shown = 0
+
+  func flash(_ text: String) {
+    let panel = self.panel ?? build()
+    self.panel = panel
+    label.stringValue = text
+    let size = NSSize(width: label.intrinsicContentSize.width + 56, height: 52)
+    if let screen = NSScreen.main {
+      panel.setFrame(NSRect(x: screen.frame.midX - size.width / 2, y: screen.visibleFrame.minY + 76, width: size.width, height: size.height), display: true)
+    }
+    panel.alphaValue = 1
+    panel.orderFrontRegardless()
+    shown += 1
+    let this = shown
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+      guard this == self.shown else { return } // a later one is showing
+      NSAnimationContext.runAnimationGroup({ $0.duration = 0.3; panel.animator().alphaValue = 0 }, completionHandler: {
+        if this == self.shown { panel.orderOut(nil) }
+      })
+    }
+  }
+
+  private func build() -> NSPanel {
+    let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    panel.level = .statusBar
+    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
+    panel.hasShadow = true
+    panel.ignoresMouseEvents = true
+    panel.hidesOnDeactivate = false
+    if ProcessInfo.processInfo.environment["PAIR_BAR_IN_CAPTURES"] == nil { panel.sharingType = .none }
+    label.font = .systemFont(ofSize: 20, weight: .semibold)
+    label.textColor = .white
+    label.alignment = .center
+    label.translatesAutoresizingMaskIntoConstraints = false
+    let back = NSView()
+    back.wantsLayer = true
+    back.layer?.backgroundColor = NSColor(red: 0.10, green: 0.35, blue: 0.85, alpha: 0.96).cgColor
+    back.layer?.cornerRadius = 26
+    back.addSubview(label)
+    label.centerXAnchor.constraint(equalTo: back.centerXAnchor).isActive = true
+    label.centerYAnchor.constraint(equalTo: back.centerYAnchor).isActive = true
+    panel.contentView = back
+    return panel
+  }
+}
+let toast = Toast()
+
 Thread.detachNewThread {
   while true {
     // Either sign will do: the key itself reads as down, or the modifier flags say Option
@@ -164,6 +219,11 @@ while let line = readLine() {
   if op == "bar" {
     let show = request["show"] as? Bool ?? false
     DispatchQueue.main.async { bar.set(visible: show) }
+    continue
+  }
+  if op == "flash" {
+    let text = request["text"] as? String ?? ""
+    DispatchQueue.main.async { toast.flash(text) }
     continue
   }
   if op == "check" {
