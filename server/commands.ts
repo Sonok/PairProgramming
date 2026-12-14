@@ -25,6 +25,8 @@ const WORDS: Record<string, Command> = {
   quiet: 'quiet',
   hush: 'quiet',
   mute: 'mute',
+  noise: 'push', // "computer, noise mode"
+  noisy: 'push',
   push: 'push', // "computer, push to talk"
   hands: 'handsfree', // "computer, hands free"
 };

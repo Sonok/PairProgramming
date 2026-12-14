@@ -41,13 +41,11 @@ let stale = false; // the screen differs from what Gemini has
 let gate = createGate();
 let muted = false; // nothing is spoken, typed, or done while this is on
 let micOff = false; // muted with the button: the mic is not sent at all
-let holdToTalk = false; // the mic is heard only while the right Option key is held
+let holdToTalk = false; // noise mode: the mic is heard only while the bar's button is on, or the right Option key is held
 
 $('toggle').onclick = () => (running ? stop() : start().catch(fail));
 $('hold').onclick = () => {
   ws?.send(JSON.stringify({ type: 'talk', holdToTalk: !holdToTalk }));
-  if (holdToTalk) bar?.close();
-  else openBar().catch(() => {}); // must be asked for inside the click
 };
 $('mute').onclick = () => {
   // The button is the full mute: the mic stops leaving the browser. Saying "mute"
@@ -109,8 +107,7 @@ function stop() {
   $('mute').disabled = true;
   $('hold').disabled = true;
   holdToTalk = false;
-  bar?.close();
-  $('hold').textContent = 'Hold to talk: off';
+  $('hold').textContent = 'Noise mode: off';
   $('hold').className = 'secondary';
   ws?.close();
   micStream?.getTracks().forEach((t) => t.stop());
@@ -352,11 +349,9 @@ function onServerMessage(e) {
   } else if (msg.type === 'talk') {
     if (msg.holdToTalk !== holdToTalk) tones([msg.holdToTalk ? 780 : 520]);
     holdToTalk = msg.holdToTalk;
-    $('hold').textContent = holdToTalk ? (msg.holding ? 'Listening…' : 'Hold right Option to talk') : 'Hold to talk: off';
+    $('hold').textContent = holdToTalk ? (msg.holding ? 'Noise mode: listening…' : 'Noise mode: not listening') : 'Noise mode: off';
     $('hold').className = holdToTalk && msg.holding ? '' : 'secondary';
-    if (!holdToTalk) bar?.close();
-    showBar(msg.holding);
-    if (msg.unavailable) showDetail('Hold to talk needs the typing helper. Run bin/pair restart to build it.');
+    if (msg.unavailable) showDetail('Noise mode needs the typing helper. Run bin/pair restart to build it.');
   } else if (msg.type === 'language') {
     addClaude('memory', 'step', `Language — ${msg.name}`);
     tones([520]);
@@ -392,52 +387,11 @@ function showDetail(text) {
   $('detail').hidden = false;
 }
 
-// The hold-to-talk bar: a small window that floats above every app, so you can see when
-// you are being listened to without coming back to this page. Hold its button, or the
-// right Option key, to talk. It can only be opened from a click, so it appears when the
-// Hold to talk button is clicked and not when hold-to-talk is switched on by voice.
-let bar;
-async function openBar() {
-  if (!window.documentPictureInPicture || bar) return;
-  bar = await documentPictureInPicture.requestWindow({ width: 340, height: 64 });
-  bar.document.body.innerHTML = `
-    <style>
-      body { margin: 0; height: 100vh; display: flex; align-items: center; gap: 10px; padding: 0 12px; box-sizing: border-box;
-        font: 14px -apple-system, system-ui, sans-serif; background: #16181d; color: #e8eaed; user-select: none; }
-      button { flex: none; border: 0; border-radius: 999px; padding: 9px 14px; font: inherit; font-weight: 600; color: #fff; background: #3a3f4b; cursor: pointer; }
-      body.on button { background: #d93025; }
-      #say { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #9aa0a6; }
-      body.on #say { color: #e8eaed; }
-      #meter { position: fixed; left: 0; bottom: 0; height: 3px; width: 0; background: #34a853; }
-    </style>
-    <button id="talk">Hold to talk</button><span id="say"></span><span id="meter"></span>`;
-  const talk = bar.document.getElementById('talk');
-  const hold = (on) => ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: 'hold', on }));
-  talk.onpointerdown = (e) => {
-    talk.setPointerCapture(e.pointerId); // letting go anywhere still counts
-    hold(true);
-  };
-  talk.onpointerup = talk.onpointercancel = () => hold(false);
-  bar.addEventListener('pagehide', () => {
-    hold(false);
-    bar = undefined;
-  });
-  showBar(false);
-}
-
-function showBar(holding) {
-  if (!bar) return;
-  bar.document.body.classList.toggle('on', holding);
-  bar.document.getElementById('say').textContent = holding ? 'Listening to you…' : 'Not listening. Hold this, or the right Option key.';
-  if (!holding) bar.document.getElementById('meter').style.width = '0';
-}
-
 function showLevel(samples) {
   let sum = 0;
   for (const s of samples) sum += s * s;
   const rms = Math.sqrt(sum / samples.length) / 0x8000;
   $('level').style.width = `${Math.min(100, rms * 400)}%`;
-  if (bar?.document.body.classList.contains('on')) bar.document.getElementById('meter').style.width = $('level').style.width;
 }
 
 function addTranscript(role, text) {

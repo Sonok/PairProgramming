@@ -36,8 +36,9 @@ function startHelper() {
   child.on('exit', (code) => stopped(`code ${code}`));
   child.stdin.on('error', () => {}); // a write to a helper that just died; 'exit' reports it
   createInterface({ input: child.stdout }).on('line', (line) => {
-    const reply = JSON.parse(line) as { app?: string; error?: string; hold?: boolean };
+    const reply = JSON.parse(line) as { app?: string; error?: string; hold?: boolean; bar?: boolean };
     if (typeof reply.hold === 'boolean') return holdListeners.forEach((listener) => listener(reply.hold!));
+    if (typeof reply.bar === 'boolean') return; // you hid the bar; the right Option key still works
     if (reply.error) answer?.reject(new Error(reply.error === 'not allowed' ? BLOCKED : reply.error));
     else answer?.resolve(reply.app ?? '');
     answer = undefined;
@@ -45,15 +46,23 @@ function startHelper() {
   return child;
 }
 
-// Hold-to-talk: calls `listener` when the right Option key goes down (true) or up (false),
-// in any app. Returns a function that stops the calls, or undefined when the helper is
-// not available, in which case there is no hold-to-talk.
+// Push-to-talk: calls `listener` when you start being heard (true) and when you stop
+// (false). You are heard while the button on the helper's bar is switched on, or while
+// the right Option key is held, in any app. Returns a function that stops the calls, or
+// undefined when the helper is not available, in which case there is no push-to-talk.
 const holdListeners = new Set<(held: boolean) => void>();
 export function onHold(listener: (held: boolean) => void): (() => void) | undefined {
   if (helperFailed || process.platform !== 'darwin') return undefined;
   helper ??= startHelper();
   holdListeners.add(listener);
   return () => holdListeners.delete(listener);
+}
+
+// Shows or hides the push-to-talk bar at the bottom of the screen.
+export function showBar(show: boolean) {
+  if (helperFailed || process.platform !== 'darwin') return;
+  helper ??= startHelper();
+  helper.stdin.write(`${JSON.stringify({ op: 'bar', show })}\n`);
 }
 
 function viaHelper(action: Action): Promise<string> {

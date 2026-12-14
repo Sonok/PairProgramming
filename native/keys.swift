@@ -8,8 +8,14 @@
 // Each request gets one line back: {"app":"Terminal"} naming the app that was in front,
 // or {"error":"..."}.
 //
-// It also watches the right Option key, for hold-to-talk, and writes {"hold":true} when
-// it goes down and {"hold":false} when it comes up, whichever app is in front.
+// For push-to-talk it also shows a small bar at the bottom of the screen, with a button
+// you click to be heard and click again to stop, and watches the right Option key, which
+// does the same for as long as it is held:
+//
+//   {"op":"bar","show":true}         shows or hides the bar (no reply)
+//
+// It writes {"hold":true} when you start being heard and {"hold":false} when you stop,
+// whichever app is in front, and {"bar":false} when you hide the bar yourself.
 import AppKit
 import ApplicationServices
 
@@ -34,27 +40,130 @@ func write(_ object: [String: Any]) {
 }
 func reply(_ object: [String: String]) { write(object) }
 
-// Hold-to-talk: look at the right Option key 40 times a second and report changes.
+// Push-to-talk. You are heard while the bar's button is switched on, or while the right
+// Option key is held.
 let RIGHT_OPTION: CGKeyCode = 61
+let state = NSLock()
+var keyDown = false
+var talkOn = false
+var reported = false
+func heard(key: Bool? = nil, talk: Bool? = nil) {
+  state.lock()
+  if let key { keyDown = key }
+  if let talk { talkOn = talk }
+  let now = keyDown || talkOn
+  let changed = now != reported
+  reported = now
+  state.unlock()
+  guard changed else { return }
+  write(["hold": now])
+  DispatchQueue.main.async { bar.show(listening: now) }
+}
+
+// The bar: a small dark pill at the bottom centre of the screen, above every other
+// window. Clicking it does not take the keyboard away from the app you are in, and it is
+// left out of screen sharing, so Gemini is not sent a new picture every time it changes.
+final class Bar: NSObject {
+  private var panel: NSPanel?
+  private let talk = NSButton(title: "", target: nil, action: nil)
+
+  func set(visible: Bool) {
+    if visible {
+      let panel = self.panel ?? build()
+      self.panel = panel
+      show(listening: reported)
+      panel.orderFrontRegardless()
+    } else {
+      panel?.orderOut(nil)
+      heard(talk: false) // with no button to show it, nothing is left switched on
+    }
+  }
+
+  func show(listening: Bool) {
+    let title = listening ? "●  Listening. Click to stop" : "Click to talk"
+    talk.attributedTitle = NSAttributedString(string: title, attributes: [
+      .foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 14, weight: .semibold),
+    ])
+    talk.layer?.backgroundColor = (listening ? NSColor(red: 0.85, green: 0.19, blue: 0.15, alpha: 1) : NSColor(white: 0.26, alpha: 1)).cgColor
+  }
+
+  @objc private func toggle() {
+    state.lock()
+    let on = !talkOn
+    state.unlock()
+    heard(talk: on)
+  }
+
+  @objc private func hide() {
+    set(visible: false)
+    write(["bar": false])
+  }
+
+  private func build() -> NSPanel {
+    let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 330, height: 50), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    panel.level = .statusBar
+    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
+    panel.hasShadow = true
+    panel.isMovableByWindowBackground = true // drag it anywhere
+    panel.hidesOnDeactivate = false
+    if ProcessInfo.processInfo.environment["PAIR_BAR_IN_CAPTURES"] == nil { panel.sharingType = .none }
+
+    talk.target = self
+    talk.action = #selector(toggle)
+    talk.isBordered = false
+    talk.wantsLayer = true
+    talk.layer?.cornerRadius = 17
+    talk.widthAnchor.constraint(equalToConstant: 240).isActive = true
+    talk.heightAnchor.constraint(equalToConstant: 34).isActive = true
+
+    let hide = NSButton(title: "", target: self, action: #selector(hide))
+    hide.isBordered = false
+    hide.attributedTitle = NSAttributedString(string: "Hide", attributes: [
+      .foregroundColor: NSColor(white: 0.7, alpha: 1), .font: NSFont.systemFont(ofSize: 12),
+    ])
+
+    let row = NSStackView(views: [talk, hide])
+    row.orientation = .horizontal
+    row.spacing = 12
+    row.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 16)
+    row.wantsLayer = true
+    row.layer?.backgroundColor = NSColor(white: 0.09, alpha: 0.94).cgColor
+    row.layer?.cornerRadius = 25
+    panel.contentView = row
+
+    // Bottom centre, just above the Dock.
+    if let screen = NSScreen.main {
+      panel.setFrameOrigin(NSPoint(x: screen.frame.midX - panel.frame.width / 2, y: screen.visibleFrame.minY + 14))
+    }
+    return panel
+  }
+}
+let bar = Bar()
+
 Thread.detachNewThread {
-  var held = false
   while true {
     // Either sign will do: the key itself reads as down, or the modifier flags say Option
     // is held and that it is the right-hand one (0x40 is the right Option bit).
     let flags = CGEventSource.flagsState(.combinedSessionState).rawValue
     let now = CGEventSource.keyState(.combinedSessionState, key: RIGHT_OPTION) || (flags & 0x80000 != 0 && flags & 0x40 != 0)
-    if now != held {
-      held = now
-      write(["hold": held])
-    }
+    heard(key: now)
     usleep(25_000)
   }
 }
 
+// Requests are read on their own thread; the main thread belongs to the bar.
+Thread.detachNewThread {
 while let line = readLine() {
   guard let request = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
         let op = request["op"] as? String else {
     reply(["error": "bad request"])
+    continue
+  }
+  if op == "bar" {
+    let show = request["show"] as? Bool ?? false
+    DispatchQueue.main.async { bar.set(visible: show) }
     continue
   }
   if op == "check" {
@@ -80,3 +189,9 @@ while let line = readLine() {
   }
   reply(["app": app])
 }
+exit(0) // the server closed the pipe
+}
+
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory) // no Dock icon, no menu bar
+app.run()
