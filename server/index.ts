@@ -7,7 +7,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { applicantFile, applicationTask, findResume, resumeSuggestions, useResume } from './apply.ts';
 import { browserUrl, stopBrowser } from './browser.ts';
 import { browserConfig, ClaudeWorker, typistConfig, writerConfig } from './claude.ts';
-import { COMMAND, findCommand, type Command, type Language, type Mode } from './commands.ts';
+import { COMMAND, findCommand, languageNamed, type Command, type Language, type Mode } from './commands.ts';
 import { Dictation } from './dictation.ts';
 import { flash, onHold, showBar } from './typing.ts';
 import { forget, memoryFile, readMemory, remember } from './memory.ts';
@@ -126,6 +126,15 @@ wss.on('connection', (ws: WebSocket) => {
       setMuted(true);
       announce('Muted', true);
       return { output: 'Muted. Say nothing and do nothing until the developer says unmute.' };
+    }
+    if (name === 'set_language') {
+      const language = languageNamed(String(args.language ?? ''));
+      if (!language) return { error: 'Not a language the app has.' };
+      if (!gemini?.setLanguage(language)) return { output: `Already ${language.name}.` }; // a "computer" command got there first
+      console.log('[tool] language', language.name);
+      send({ type: 'language', name: language.name });
+      announce(language.name, true);
+      return { output: `Now ${language.name}.` };
     }
     if (name === 'set_mode') {
       if (!['talk', 'agent', 'chrome', 'typing'].includes(args.mode as string)) return { error: 'Unknown mode.' };

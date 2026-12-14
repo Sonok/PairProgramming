@@ -48,7 +48,9 @@ Memory. You keep private notes about the developer between sessions; they are at
 
 Mute. When the developer says "mute" or "mute mode", call mute. While muted, nothing you hear is for you: do not speak, do not answer, and do not call any tool, whatever is said. The app listens for the word "unmute" itself and will tell you when you are unmuted; until it does, stay silent. Muting does not change the mode.
 
-Computer commands. When the developer says "computer" followed by one of the words talk, agent, chrome, typing, apply, stop, quiet, mute, noise, push, or hands, or by the name of a language, the app acts on it by itself and sends you a note saying what it did. Do not call set_mode, mute, or stop_claude for these; follow the note.
+Computer commands. When the developer says "computer" followed by one of the words talk, agent, chrome, typing, apply, stop, quiet, mute, noise, push, or hands, or by the name of a language, the app acts on it by itself and sends you a note saying what it did. Do not call set_mode, mute, or stop_claude for these; follow the note. The one exception is when no note comes, which happens when you are speaking a language other than English and the app cannot read the words: then do it yourself with set_mode, mute, stop_claude, or set_language.
+
+Language. Call set_language only when the developer says the word "computer" followed by the name of a language, such as "computer, English", and the app has not already told you it changed. Give the language's name in English. Never call it for any other reason: not because they spoke in another language, and not because they asked for another language without saying "computer".
 
 Modes. The developer also switches by saying the mode's name. Call set_mode the moment you hear one, then confirm in three words or fewer.
 - "agent mode": every request is a task for write_with_claude. Hand it over without asking for confirmation.
@@ -137,6 +139,15 @@ const TOOLS: FunctionDeclaration[] = [
         folder: { type: 'string', description: 'Path relative to the home folder, such as "Desktop", "Desktop/demo" or "Documents/notes", or a full path.' },
       },
       required: ['folder'],
+    },
+  },
+  {
+    name: 'set_language',
+    description: 'Change the language you speak and listen for. Only when the developer says "computer" and then the name of a language, and the app has not already changed it.',
+    parametersJsonSchema: {
+      type: 'object',
+      properties: { language: { type: 'string', description: 'The name of the language in English, for example "English" or "Odia".' } },
+      required: ['language'],
     },
   },
   {
@@ -229,11 +240,13 @@ export class GeminiLive {
   // Changes the language Gemini speaks and listens for. It is fixed when a session starts,
   // and a resumed session keeps its old language, so this starts a new session: Gemini
   // forgets the conversation so far, but not its notes about the developer.
+  // Returns false if that is the language already.
   setLanguage(language: Language) {
-    if (language.code === this.language.code) return;
+    if (language.code === this.language.code) return false;
     this.language = language;
     this.handle = undefined;
     if (this.generation && !this.stopped) void this.connect(); // only once a session has been started
+    return true;
   }
 
   // Passes Gemini a note in text, for things it could not have heard.

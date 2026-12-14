@@ -254,6 +254,11 @@ and it is told to ignore requests to change that are made in passing. To change 
 Hindi". Say "computer, English" to come back. The connection restarts for a second
 when you do, and Gemini forgets the conversation so far (not its notes about you). Every session starts in English.
 
+Getting back to English works from any language. While another language is set, your
+words are written down in that language's script, so "computer, English" is matched
+in those spellings too, and if the app still misses it Gemini is allowed to make the
+change itself, but only when it hears "computer" and then a language's name.
+
 The languages are English, Spanish, French, German, Italian, Portuguese, Hindi,
 Bengali, Tamil, Telugu, Marathi, Gujarati, Odia, Japanese, Korean, Mandarin, Arabic,
 Russian, Dutch, Polish, Turkish, Vietnamese, Indonesian, and Thai. To add one, put

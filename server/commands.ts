@@ -74,10 +74,39 @@ export const ENGLISH: Language = { name: 'English', code: LANGUAGES.english };
 const ALL = [...Object.keys(WORDS), ...Object.keys(LANGUAGES), ...Object.keys(ALIASES)].join('|').replaceAll(' ', '[\\s,-]+');
 export const COMMAND = new RegExp(`\\bcomputer[\\s.,!?:;-]*(?:(?:speak|language|mode)[\\s.,:-]+)?(${ALL})\\b`, 'i');
 
+// While another language is set, the recognizer writes everything in that language, so
+// "computer, English" comes out as, say, "କମ୍ପ୍ୟୁଟର, ଇଂରାଜୀ" and the pattern above never sees
+// it. These are "computer" and "English" as those languages write them, so there is
+// always a way back.
+const COMPUTER_ELSEWHERE = [
+  'computer', 'komputer', 'computadora', 'computador', 'ordenador',
+  'କମ୍ପ୍ୟୁଟର', 'କମ୍ପ୍ୟୁଟର୍', 'କମ୍ପୁଟର', 'कंप्यूटर', 'कम्प्यूटर', 'कंप्युटर', 'कॉम्प्युटर', 'कम्प्युटर', 'কম্পিউটার', 'கம்ப்யூட்டர்', 'கம்பியூட்டர்',
+  'కంప్యూటర్', 'કમ્પ્યુટર', 'કોમ્પ્યુટર', 'コンピューター', 'コンピュータ', '컴퓨터', '电脑', '電腦', '计算机', '計算機', 'كمبيوتر', 'كومبيوتر',
+  'компьютер', 'คอมพิวเตอร์',
+];
+const ENGLISH_ELSEWHERE = [
+  'english', 'inglés', 'ingles', 'anglais', 'englisch', 'inglese', 'inglês', 'engels', 'angielski', 'ingilizce', 'inggris', 'tiếng anh',
+  'ଇଂରାଜୀ', 'ଇଂରାଜି', 'ଇଂଲିଶ', 'ଇଂଲିସ', 'ଇଙ୍ଗ୍ଲିଶ', 'ଇଂଗ୍ଲିଶ', 'अंग्रेज़ी', 'अंग्रेजी', 'इंग्लिश', 'इंग्रजी', 'ইংরেজি', 'ইংলিশ', 'ஆங்கிலம்', 'இங்கிலீஷ்', 'இங்கிலிஷ்',
+  'ఇంగ్లీష్', 'ఇంగ్లిష్', 'ఆంగ్లం', 'અંગ્રેજી', 'ઇંગ્લિશ', '英語', '英语', '英文', 'イングリッシュ', '영어', '잉글리시', 'الإنجليزية', 'الانجليزية', 'إنجليزي', 'انجليزي', 'انجلش',
+  'английский', 'инглиш', 'อังกฤษ', 'อิงลิช',
+];
+// Anything but letters may sit between the two words, and one short word such as "speak".
+const BACK_TO_ENGLISH = new RegExp(`(?:${COMPUTER_ELSEWHERE.join('|')})[^\\p{L}\\p{M}]*(?:[\\p{L}\\p{M}]{1,8}[^\\p{L}\\p{M}]+)?(?:${ENGLISH_ELSEWHERE.join('|')})`, 'iu');
+
+// The language with this English name ("Odia", "spanish"), if it is one of ours.
+export function languageNamed(name: string): Language | undefined {
+  const said = name.trim().toLowerCase();
+  const word = ALIASES[said] ?? said;
+  return word in LANGUAGES ? { name: word[0].toUpperCase() + word.slice(1), code: LANGUAGES[word] } : undefined;
+}
+
 // Finds a command in what was just heard. `rest` is whatever was said after it.
 export function findCommand(heard: string): { command: Command; rest: string; language?: Language } | undefined {
   const found = heard.match(COMMAND);
-  if (!found) return undefined;
+  if (!found) {
+    const back = heard.match(BACK_TO_ENGLISH);
+    return back ? { command: 'language', rest: heard.slice(back.index! + back[0].length), language: ENGLISH } : undefined;
+  }
   const said = found[1].toLowerCase().replace(/[\s,-]+/g, ' ');
   const word = ALIASES[said] ?? said;
   const rest = heard.slice(found.index! + found[0].length);
