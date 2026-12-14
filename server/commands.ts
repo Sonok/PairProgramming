@@ -3,7 +3,7 @@
 // do not depend on Gemini noticing them.
 
 export type Mode = 'talk' | 'agent' | 'chrome' | 'typing';
-export type Command = Mode | 'apply' | 'stop' | 'quiet' | 'mute' | 'language';
+export type Command = Mode | 'apply' | 'stop' | 'quiet' | 'mute' | 'language' | 'push' | 'handsfree';
 export interface Language {
   name: string;
   code: string; // BCP-47, as Gemini wants it
@@ -25,6 +25,8 @@ const WORDS: Record<string, Command> = {
   quiet: 'quiet',
   hush: 'quiet',
   mute: 'mute',
+  push: 'push', // "computer, push to talk"
+  hands: 'handsfree', // "computer, hands free"
 };
 
 // Languages that can follow "computer", to change what Gemini speaks and listens for.

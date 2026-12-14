@@ -9,6 +9,7 @@ import { browserUrl, stopBrowser } from './browser.ts';
 import { browserConfig, ClaudeWorker, typistConfig, writerConfig } from './claude.ts';
 import { COMMAND, findCommand, type Command, type Language, type Mode } from './commands.ts';
 import { Dictation } from './dictation.ts';
+import { onHold } from './typing.ts';
 import { forget, memoryFile, readMemory, remember } from './memory.ts';
 import { GeminiLive, model } from './gemini.ts';
 import { chooseFolder, currentFolder } from './workspace.ts';
@@ -55,6 +56,24 @@ wss.on('connection', (ws: WebSocket) => {
   let lead = false;
   // "Computer, quiet": the rest of what Gemini is saying is dropped.
   let hush = false;
+  // Hold-to-talk, for noisy places: the mic reaches Gemini only while the right Option key
+  // is held. The rest of the time it gets silence, so nothing around you is heard at all.
+  let holdToTalk = false;
+  let holding = false; // true while either the key or the bar's button is held
+  let keyHeld = false;
+  let barHeld = false;
+  const held = () => {
+    holding = keyHeld || barHeld;
+    if (holdToTalk) send({ type: 'talk', holdToTalk, holding });
+  };
+  const stopHold = onHold((down) => {
+    keyHeld = down;
+    held();
+  });
+  const setHoldToTalk = (on: boolean) => {
+    holdToTalk = on && !!stopHold;
+    send({ type: 'talk', holdToTalk, holding, unavailable: on && !stopHold });
+  };
   // Muted: Gemini's voice is dropped, nothing is typed, and no tool runs except unmute.
   // Muting by voice keeps the mic open so "unmute" can be heard; the page's Mute button
   // also stops the mic in the browser, and then only the button can unmute.
@@ -202,6 +221,11 @@ wss.on('connection', (ws: WebSocket) => {
       if (wasTyping) dictation.take(COMMAND);
       return;
     }
+    if (command === 'push' || command === 'handsfree') {
+      if (wasTyping) dictation.take(COMMAND);
+      setHoldToTalk(command === 'push');
+      return;
+    }
     const next: Mode = command === 'mute' ? mode : command === 'stop' || command === 'apply' ? 'talk' : command;
     if (wasTyping) dictation.take(COMMAND, next !== 'typing'); // the command's own words were typed; remove them
     if (next !== mode) {
@@ -232,7 +256,7 @@ wss.on('connection', (ws: WebSocket) => {
 
   ws.on('message', (data: Buffer, isBinary: boolean) => {
     if (isBinary) {
-      if (data[0] === TAG_AUDIO) gemini?.sendAudio(data.subarray(1));
+      if (data[0] === TAG_AUDIO) gemini?.sendAudio(holdToTalk && !holding ? Buffer.alloc(data.length - 1) : data.subarray(1));
       else if (data[0] === TAG_VIDEO && !muted) {
         gemini?.sendVideo(data.subarray(1));
         lastFrame = Buffer.from(data.subarray(1));
@@ -244,6 +268,12 @@ wss.on('connection', (ws: WebSocket) => {
       return;
     }
     const msg = JSON.parse(data.toString());
+    if (msg.type === 'talk') return setHoldToTalk(!!msg.holdToTalk);
+    if (msg.type === 'hold') {
+      // The button on the floating bar, pressed or let go.
+      barHeld = !!msg.on;
+      return held();
+    }
     if (msg.type === 'screen') {
       if (!msg.on) lastFrame = undefined;
       return;
@@ -294,6 +324,7 @@ wss.on('connection', (ws: WebSocket) => {
   });
 
   ws.on('close', () => {
+    stopHold?.();
     gemini?.stop();
     writer.cancel();
     browser.cancel();

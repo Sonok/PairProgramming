@@ -7,6 +7,9 @@
 //
 // Each request gets one line back: {"app":"Terminal"} naming the app that was in front,
 // or {"error":"..."}.
+//
+// It also watches the right Option key, for hold-to-talk, and writes {"hold":true} when
+// it goes down and {"hold":false} when it comes up, whichever app is in front.
 import AppKit
 import ApplicationServices
 
@@ -22,9 +25,30 @@ func press(_ key: CGKeyCode, text: [UniChar]? = nil) {
   usleep(1500) // apps drop keys that arrive with no gap at all
 }
 
-func reply(_ object: [String: String]) {
+let output = NSLock() // two threads write lines; each line must go out whole
+func write(_ object: [String: Any]) {
   let data = try! JSONSerialization.data(withJSONObject: object)
+  output.lock()
   FileHandle.standardOutput.write(data + Data([0x0A]))
+  output.unlock()
+}
+func reply(_ object: [String: String]) { write(object) }
+
+// Hold-to-talk: look at the right Option key 40 times a second and report changes.
+let RIGHT_OPTION: CGKeyCode = 61
+Thread.detachNewThread {
+  var held = false
+  while true {
+    // Either sign will do: the key itself reads as down, or the modifier flags say Option
+    // is held and that it is the right-hand one (0x40 is the right Option bit).
+    let flags = CGEventSource.flagsState(.combinedSessionState).rawValue
+    let now = CGEventSource.keyState(.combinedSessionState, key: RIGHT_OPTION) || (flags & 0x80000 != 0 && flags & 0x40 != 0)
+    if now != held {
+      held = now
+      write(["hold": held])
+    }
+    usleep(25_000)
+  }
 }
 
 while let line = readLine() {

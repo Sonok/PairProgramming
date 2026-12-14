@@ -36,12 +36,24 @@ function startHelper() {
   child.on('exit', (code) => stopped(`code ${code}`));
   child.stdin.on('error', () => {}); // a write to a helper that just died; 'exit' reports it
   createInterface({ input: child.stdout }).on('line', (line) => {
-    const reply = JSON.parse(line) as { app?: string; error?: string };
+    const reply = JSON.parse(line) as { app?: string; error?: string; hold?: boolean };
+    if (typeof reply.hold === 'boolean') return holdListeners.forEach((listener) => listener(reply.hold!));
     if (reply.error) answer?.reject(new Error(reply.error === 'not allowed' ? BLOCKED : reply.error));
     else answer?.resolve(reply.app ?? '');
     answer = undefined;
   });
   return child;
+}
+
+// Hold-to-talk: calls `listener` when the right Option key goes down (true) or up (false),
+// in any app. Returns a function that stops the calls, or undefined when the helper is
+// not available, in which case there is no hold-to-talk.
+const holdListeners = new Set<(held: boolean) => void>();
+export function onHold(listener: (held: boolean) => void): (() => void) | undefined {
+  if (helperFailed || process.platform !== 'darwin') return undefined;
+  helper ??= startHelper();
+  holdListeners.add(listener);
+  return () => holdListeners.delete(listener);
 }
 
 function viaHelper(action: Action): Promise<string> {

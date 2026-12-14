@@ -27,6 +27,8 @@ when one is heard.
 | "computer, apply" | Fill out the job application. Leaves whatever mode you were in and asks which resume. |
 | "computer, stop" (or "cancel") | Stops whatever Claude is doing, cuts off what Gemini is saying, and goes back to talk mode. |
 | "computer, quiet" (or "hush") | Cuts off what Gemini is saying right now. Nothing else changes. |
+| "computer, push to talk" | Hold-to-talk on: you are heard only while you hold the right Option key. For noisy places. |
+| "computer, hands free" | Hold-to-talk off: the mic is open again. |
 | "computer, mute" | Mutes. Say "unmute" to come back. |
 | "computer, English" (or Spanish, Hindi, …) | Changes the language. See "Language". |
 
@@ -202,10 +204,34 @@ the preview within a few seconds, the highlight was not recognised.
 
 ### Background noise
 
-The page silences steady background noise and beeps before the sound leaves your
-browser, and Gemini is set to be slow to treat a sound as speech, so noise does
-not interrupt it or get taken for words. Speech from other people or a TV still
-gets through. Headphones and a mic close to your mouth help the most.
+The page filters the mic before the sound leaves your browser, and Gemini is set to
+be slow to treat a sound as speech, so noise does not interrupt it or get taken for
+words. The filter keeps out:
+
+- steady noise, such as a fan or the hum of a room;
+- beeps and other pure tones;
+- clicks, key presses, and bumps, because a sound has to last a moment to count;
+- voices and music clearly quieter than you (under about a third as loud), once it
+  has heard your voice.
+
+It cannot keep out someone as loud as you are. For that, use hold-to-talk.
+
+### Hold-to-talk, for noisy places
+
+In a coffee shop the people around you are as loud as you, and no filter can tell
+you apart. With hold-to-talk on, Gemini hears the mic only while you hold the
+**right Option key**, in whatever app you are in. The rest of the time it hears
+silence, so nothing around you can start a turn or interrupt it.
+
+- Click **Hold to talk** on the page, or say "computer, push to talk". Click it
+  again, or say "computer, hands free", to go back to an open mic.
+- Clicking the button also opens a small bar that floats above your other windows.
+  It shows whether you are being listened to, and has a button you can hold with
+  the mouse instead of the key. Drag it wherever you like; closing it leaves
+  hold-to-talk on. The bar needs Chrome or Edge, and only opens from the click,
+  not from the spoken command.
+- Hold the key, say the whole thing, then let go. Gemini answers when you let go.
+- This uses the same typing helper and Accessibility permission as typing mode.
 
 ### Language
 
@@ -336,7 +362,7 @@ for it, including what it sees on your screen.
 | `server/claude.ts` | Runs tasks in Claude Code through the Agent SDK. Defines the two workers and what each is allowed to do. |
 | `server/commands.ts` | The "computer" commands: the words that can follow "computer" and what each means. |
 | `server/typing.ts` | Sends keystrokes to the frontmost app: typing, backspace, and Return. |
-| `native/keys.swift` | The small native program that presses the keys. `bin/pair` compiles it the first time; without it typing mode falls back to `osascript`, which is slower. |
+| `native/keys.swift` | The small native program that presses the keys and watches the right Option key for hold-to-talk. `bin/pair` compiles it the first time; without it typing mode falls back to `osascript`, which is slower. |
 | `server/dictation.ts` | Typing mode: types your words as they arrive and handles "send it", "scratch that", and "clean it up". |
 | `server/memory.ts` | Reads and updates `memory.md`, the agent's private notes about you. |
 | `server/workspace.ts` | Tracks the folder Claude writes in, and checks a folder chosen by voice. |
@@ -344,7 +370,7 @@ for it, including what it sees on your screen.
 | `server/apply.ts` | Builds the job-application task from `applicant.md`, your notes, and the resume you chose. |
 | `server/browser.ts` | Starts the Chrome window for chrome mode (through Playwright) and keeps it open between tasks. |
 | `public/app.js` | Captures the mic and screen, sends the screen when it changes, plays Gemini's audio, and draws the transcript. |
-| `public/gate.js` | Silences background noise and beeps in the mic before it is sent. |
+| `public/gate.js` | Silences background noise, beeps, clicks, and quieter voices in the mic before it is sent. |
 | `public/worklets/` | Audio code that downsamples the mic and plays back Gemini's voice. |
 
 The API key stays in the server process. The browser never sees it.
