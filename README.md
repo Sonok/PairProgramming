@@ -239,6 +239,11 @@ of the time it hears silence, so nothing around you can start a turn or interrup
   whatever app you are in.
 - Drag the bar wherever you like. **Hide** puts it away and leaves noise mode on,
   with the key still working; turn noise mode off and on to bring it back.
+- The mic filter is stricter while noise mode is on. A sound has to be over half as
+  loud as you to get through, not a third, and less of the room is let in after your
+  last word. Your own level is learned only while the button is on, so the people
+  around you do not set it. It still goes by loudness: someone as loud as you, right
+  beside you, is heard while the button is on.
 - This uses the same typing helper and Accessibility permission as typing mode.
 
 ### Language

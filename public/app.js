@@ -41,6 +41,7 @@ let stale = false; // the screen differs from what Gemini has
 let gate = createGate();
 let muted = false; // nothing is spoken, typed, or done while this is on
 let micOff = false; // muted with the button: the mic is not sent at all
+let holding = false; // in noise mode: you are being heard right now
 let holdToTalk = false; // noise mode: the mic is heard only while the bar's button is on, or the right Option key is held
 
 $('toggle').onclick = () => (running ? stop() : start().catch(fail));
@@ -90,7 +91,7 @@ async function start() {
   const capture = new AudioWorkletNode(captureCtx, 'pcm-capture');
   capture.port.onmessage = (e) => {
     showLevel(new Int16Array(e.data));
-    for (const chunk of gate(new Int16Array(e.data))) if (!micOff) sendBinary(TAG_AUDIO, performance.now() < deafUntil ? new ArrayBuffer(chunk.byteLength) : chunk.buffer);
+    for (const chunk of gate(new Int16Array(e.data), holdToTalk, !holdToTalk || holding)) if (!micOff) sendBinary(TAG_AUDIO, performance.now() < deafUntil ? new ArrayBuffer(chunk.byteLength) : chunk.buffer);
     // Screen sending is driven from here, not a timer: browsers slow timers down
     // in background tabs, and this page is usually in the background.
     if (screenVideo?.videoWidth) lookAt(screenVideo, screenVideo.videoWidth, screenVideo.videoHeight);
@@ -351,6 +352,7 @@ function onServerMessage(e) {
   } else if (msg.type === 'talk') {
     if (msg.holdToTalk !== holdToTalk) tones([msg.holdToTalk ? 780 : 520]);
     holdToTalk = msg.holdToTalk;
+    holding = !!msg.holding;
     $('hold').textContent = holdToTalk ? (msg.holding ? 'Noise mode: listening…' : 'Noise mode: not listening') : 'Noise mode: off';
     $('hold').className = holdToTalk && msg.holding ? '' : 'secondary';
     if (msg.unavailable) showDetail('Noise mode needs the typing helper. Run bin/pair restart to build it.');

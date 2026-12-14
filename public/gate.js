@@ -11,6 +11,11 @@ const QUIETEST = 0.006; // never pass anything below this (full scale is 1)
 const NEAR_VOICE = 0.3; // and at least this fraction of how loud your voice usually is
 const ONSET = 3; // chunks in a row a sound must last before the gate opens (a chunk is 40 ms)
 const HOLD = 12; // chunks kept open after the last loud one (about half a second)
+// Noise mode is stricter, for places where the people around you are nearly as loud as you.
+const STRICT_ROOM_CAP = 0.8; // of your level: the most the room's own loudness can ask for
+const STRICT_NEAR_VOICE = 0.55; // a sound has to be over half as loud as you to open the gate
+const STRICT_HOLD = 6; // and less of the room is let through after your last word
+const STRICT_STAY = 0.6; // but once open, this fraction of the opening level keeps it open, so the soft ends of your words are kept
 const LEAD = ONSET + 2; // chunks from just before the gate opened that are sent too
 
 // True for a beep or other pure tone: the wave crosses zero at an even pace. In a voice
@@ -38,16 +43,27 @@ export function createGate() {
   let before = []; // the last few chunks heard while closed
 
   // Takes one chunk of 16-bit samples and returns the chunks to send in its place.
-  return (chunk) => {
+  // `strict` is noise mode. `yours` is false when the sound is known not to be you (noise
+  // mode with the talk button off): the room is still measured, but nothing heard then
+  // counts towards how loud your voice is.
+  return (chunk, strict = false, yours = true) => {
     let sum = 0;
     for (const s of chunk) sum += s * s;
     const level = Math.sqrt(sum / chunk.length) / 0x8000;
-    const loud = level > Math.max(noise * OPEN_AT, QUIETEST, voice * NEAR_VOICE) && !isTone(chunk);
+    // In noise mode the room is loud for seconds at a time and would be taken for steady
+    // noise, so once your level is known the room cannot push the bar past it.
+    const room = strict && voice ? Math.min(noise * OPEN_AT, voice * STRICT_ROOM_CAP) : noise * OPEN_AT;
+    const bar = Math.max(room, QUIETEST, voice * (strict ? STRICT_NEAR_VOICE : NEAR_VOICE));
+    const tone = isTone(chunk);
+    const loud = level > bar && !tone;
+    const stay = strict && level > bar * STRICT_STAY && !tone;
     // The noise estimate falls quickly and rises slowly, and barely rises at all while you talk.
     noise = Math.max(0.0005, level < noise ? (noise + level) / 2 : noise + (level - noise) * (open ? 0.0005 : 0.02));
     run = loud ? run + 1 : 0;
 
-    if (open && loud) {
+    if (!yours) {
+      // someone else: your level is neither learned from this nor forgotten during it
+    } else if (open && loud) {
       voice += (level - voice) * 0.03; // follows your usual level; one shout barely moves it
     } else {
       voice *= 0.999; // forgets over about half a minute, in case you moved or speak more softly
@@ -55,13 +71,13 @@ export function createGate() {
 
     if (loud && (open || run >= ONSET)) {
       const out = open ? [chunk] : [...before, chunk];
-      if (!open && !voice) voice = level;
+      if (!voice && yours) voice = level;
       before = [];
-      open = HOLD;
+      open = strict ? STRICT_HOLD : HOLD;
       return out;
     }
     if (open) {
-      open--;
+      if (!stay) open--;
       return [chunk];
     }
     before.push(chunk);
