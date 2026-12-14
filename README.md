@@ -32,6 +32,10 @@ when one is heard.
 | "computer, mute" | Mutes. Say "unmute" to come back. |
 | "computer, English" (or Spanish, Hindi, …) | Changes the language. See "Language". |
 
+A task handed to Claude is confirmed the same way: "Claude is writing: …" with the
+task as it was understood is shown and said aloud when it starts, and "Claude finished"
+is shown when it ends, before Gemini tells you what happened.
+
 Every command is acknowledged. What it did ("Typing mode", "Muted", "Odia") shows in
 large type at the bottom of the screen for a moment, over whatever app you are in.
 Muting, noise mode, and a change of language are also said aloud by the browser, since

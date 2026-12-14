@@ -6,7 +6,7 @@ import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { applicantFile, applicationTask, findResume, resumeSuggestions, useResume } from './apply.ts';
 import { browserUrl, stopBrowser } from './browser.ts';
-import { browserConfig, ClaudeWorker, typistConfig, writerConfig } from './claude.ts';
+import { browserConfig, ClaudeWorker, typistConfig, writerConfig, type ClaudeEventKind } from './claude.ts';
 import { COMMAND, findCommand, languageNamed, type Command, type Language, type Mode } from './commands.ts';
 import { Dictation } from './dictation.ts';
 import { flash, onHold, showBar } from './typing.ts';
@@ -90,10 +90,21 @@ wss.on('connection', (ws: WebSocket) => {
   };
   const dictation = new Dictation((kind, text) => send({ type: 'claude', agent: 'typing', kind, text }));
   // 'files' and 'browser' say which panel line the page should draw.
-  const writer = new ClaudeWorker(writerConfig(currentFolder()), (kind, text) => send({ type: 'claude', agent: 'files', kind, text }));
+  // A task for Claude is said back by the app when it starts, in the words it was given,
+  // so you know it was heard and what was understood, and shown again when it ends. This
+  // does not depend on Gemini remembering to say so.
+  const report = (agent: 'files' | 'browser') => (kind: ClaudeEventKind, text: string) => {
+    send({ type: 'claude', agent, kind, text });
+    const words = text.trim().split(/\s+/);
+    const task = words.slice(0, 12).join(' ') + (words.length > 12 ? '…' : '');
+    if (kind === 'start') announce(`Claude is ${agent === 'files' ? 'writing' : 'in the browser'}: ${task}`, true);
+    if (kind === 'done') announce('Claude finished');
+    if (kind === 'error') announce('Claude could not finish', true);
+  };
+  const writer = new ClaudeWorker(writerConfig(currentFolder()), report('files'));
   const browser = new ClaudeWorker(
     browserConfig(currentFolder(), () => browserUrl(BROWSER_PORT)),
-    (kind, text) => send({ type: 'claude', agent: 'browser', kind, text }),
+    report('browser'),
   );
 
   const typist = new ClaudeWorker(typistConfig(currentFolder()), (kind, text) => send({ type: 'claude', agent: 'typing', kind, text }));
