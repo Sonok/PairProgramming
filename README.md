@@ -134,9 +134,8 @@ Accessibility permission again for that app.
 4. Ask for what you want, or say a mode name first (see below).
 5. Click **Stop** when you're done.
 
-Talking over Gemini does not cut it off: it finishes what it is saying. What you
-say while it is talking is not heard, so wait for it to finish and then say it.
-To stop it mid-sentence, say "computer, quiet".
+You can interrupt Gemini by talking over it: it stops and listens to you. Saying
+"computer, quiet" also cuts it off, without it taking that as a new question.
 
 ## Modes
 

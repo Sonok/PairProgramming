@@ -1,6 +1,5 @@
 // One Gemini Live session: connects, relays audio, runs tool calls, and reconnects on its own.
 import {
-  ActivityHandling,
   Behavior,
   EndSensitivity,
   FunctionResponseScheduling,
@@ -274,9 +273,6 @@ export class GeminiLive {
           // and how readily a sound counts as you starting to talk (low, so that background
           // noise does not interrupt Gemini or start a turn).
           realtimeInputConfig: {
-            // Talking over Gemini does not cut it off: it finishes. What was said over it is not heard.
-            // "Computer, quiet" is the way to stop it mid-sentence.
-            activityHandling: ActivityHandling.NO_INTERRUPTION,
             automaticActivityDetection: {
               startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_LOW,
               endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_HIGH,

@@ -53,7 +53,7 @@ wss.on('connection', (ws: WebSocket) => {
   let heard = ''; // the developer's latest words, watched for "computer" commands
   // Typing mode was just started by a command: the tail of the command ("mode", a full stop) is not dictation.
   let lead = false;
-  // "Computer, quiet": the rest of what Gemini is saying is dropped. Talking over it no longer stops it.
+  // "Computer, quiet": the rest of what Gemini is saying is dropped.
   let hush = false;
   // Muted: Gemini's voice is dropped, nothing is typed, and no tool runs except unmute.
   // Muting by voice keeps the mic open so "unmute" can be heard; the page's Mute button
