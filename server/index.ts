@@ -10,6 +10,7 @@ import { browserConfig, ClaudeWorker, typistConfig, writerConfig, type ClaudeEve
 import { COMMAND, findCommand, languageNamed, type Command, type Language, type Mode } from './commands.ts';
 import { Dictation } from './dictation.ts';
 import { flash, onHold, showBar } from './typing.ts';
+import { Enrolment, VoiceMatcher, voiceAvailable, voiceprint } from './voice.ts';
 import { forget, memoryFile, readMemory, remember } from './memory.ts';
 import { GeminiLive, model } from './gemini.ts';
 import { chooseFolder, currentFolder } from './workspace.ts';
@@ -77,6 +78,53 @@ wss.on('connection', (ws: WebSocket) => {
     if (stopHold) showBar(holdToTalk);
     send({ type: 'talk', holdToTalk, holding, unavailable: on && !stopHold });
     if (stopHold) announce(holdToTalk ? 'Noise mode on' : 'Hands free', true);
+  };
+  // Voice recognition: with "only your voice" on, speech that does not sound like the
+  // voice that was learned reaches Gemini as silence. See voice.ts.
+  let matcher: VoiceMatcher | undefined; // set while only your voice is heard
+  let enrolment: Enrolment | undefined; // set while your voice is being learned
+  let enrolmentTimer: NodeJS.Timeout | undefined;
+  let learnedShown = 0;
+  const voiceState = (learning?: number) =>
+    send({ type: 'voice', available: voiceAvailable(), learned: !!voiceprint(), on: !!matcher, learning });
+  const learnVoice = () => {
+    if (!voiceAvailable()) return announce('Voice recognition is not set up', true);
+    enrolment = new Enrolment();
+    learnedShown = 0;
+    clearTimeout(enrolmentTimer);
+    enrolmentTimer = setTimeout(() => {
+      enrolment = undefined;
+      voiceState();
+      announce('Could not learn your voice', true);
+    }, 90_000);
+    voiceState(0);
+    announce('Learning your voice. Keep talking.', true);
+  };
+  const setVoiceOnly = (on: boolean) => {
+    if (on && !voiceAvailable()) return announce('Voice recognition is not set up', true);
+    const print = on ? voiceprint() : undefined;
+    if (on && !print) return learnVoice(); // nothing to compare with yet
+    matcher = print && new VoiceMatcher(print, (score, you) => send({ type: 'voice-score', score, you }));
+    voiceState();
+    announce(on ? 'Only your voice' : 'Hearing everyone', true);
+  };
+  // The mic while your voice is being learned. Gemini hears none of it.
+  const learnFrom = (pcm: Buffer) => {
+    const learning = enrolment!;
+    learning.add(pcm);
+    if (learning.progress - learnedShown >= 0.05) voiceState((learnedShown = learning.progress));
+    if (!learning.done) return;
+    enrolment = undefined;
+    clearTimeout(enrolmentTimer);
+    try {
+      learning.finish();
+      matcher = new VoiceMatcher(voiceprint()!, (score, you) => send({ type: 'voice-score', score, you }));
+      announce('Voice learned. Only your voice is heard now.', true);
+    } catch (err) {
+      console.error('[voice]', err instanceof Error ? err.message : err);
+      announce('Could not learn your voice', true);
+    }
+    voiceState();
   };
   // Muted: Gemini's voice is dropped, nothing is typed, and no tool runs except unmute.
   // Muting by voice keeps the mic open so "unmute" can be heard; the page's Mute button
@@ -248,6 +296,12 @@ wss.on('connection', (ws: WebSocket) => {
       if (wasTyping) dictation.take(COMMAND);
       return;
     }
+    if (command === 'learn' || command === 'voice' || command === 'everyone') {
+      if (wasTyping) dictation.take(COMMAND);
+      if (command === 'learn') learnVoice();
+      else setVoiceOnly(command === 'voice');
+      return;
+    }
     if (command === 'push' || command === 'handsfree') {
       if (wasTyping) dictation.take(COMMAND);
       setHoldToTalk(command === 'push');
@@ -286,7 +340,13 @@ wss.on('connection', (ws: WebSocket) => {
 
   ws.on('message', (data: Buffer, isBinary: boolean) => {
     if (isBinary) {
-      if (data[0] === TAG_AUDIO) gemini?.sendAudio(holdToTalk && !holding ? Buffer.alloc(data.length - 1) : data.subarray(1));
+      if (data[0] === TAG_AUDIO) {
+        const pcm = data.subarray(1);
+        if (enrolment) learnFrom(pcm);
+        if (enrolment || (holdToTalk && !holding)) gemini?.sendAudio(Buffer.alloc(pcm.length));
+        else if (matcher) for (const heard of matcher.feed(pcm)) gemini?.sendAudio(heard);
+        else gemini?.sendAudio(pcm);
+      }
       else if (data[0] === TAG_VIDEO && !muted) {
         gemini?.sendVideo(data.subarray(1));
         lastFrame = Buffer.from(data.subarray(1));
@@ -299,6 +359,8 @@ wss.on('connection', (ws: WebSocket) => {
     }
     const msg = JSON.parse(data.toString());
     if (msg.type === 'talk') return setHoldToTalk(!!msg.holdToTalk);
+    if (msg.type === 'voice') return setVoiceOnly(!!msg.on);
+    if (msg.type === 'learn') return learnVoice();
     if (msg.type === 'screen') {
       if (!msg.on) lastFrame = undefined;
       return;
@@ -357,6 +419,7 @@ wss.on('connection', (ws: WebSocket) => {
 
   ws.on('close', () => {
     if (stopHold && holdToTalk) showBar(false);
+    clearTimeout(enrolmentTimer);
     stopHold?.();
     gemini?.stop();
     writer.cancel();

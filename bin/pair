@@ -10,6 +10,7 @@ DIR=${0:A:h:h} # the project folder, wherever this is called from
 PORT=${PORT:-3210}
 URL="http://localhost:$PORT"
 LOG="$DIR/.server.log"
+VOICE_MODEL=https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34.onnx
 
 # Prints the server's process id, but only if the thing on the port is this project.
 server_pid() {
@@ -39,6 +40,12 @@ start() {
   if [[ ! -x native/keys || native/keys.swift -nt native/keys ]] && command -v swiftc >/dev/null; then
     echo "Building the typing helper..."
     swiftc -O native/keys.swift -o native/keys 2>>"$LOG.build" || echo "Could not build it (see $LOG.build). Typing mode will use the slower way."
+  fi
+  # The voice recognition model (26 MB) is downloaded once. Without it everything else works.
+  if [[ ! -s models/speaker.onnx ]]; then
+    echo "Downloading the voice recognition model..."
+    mkdir -p models
+    curl -fsSL -o models/speaker.onnx.part "$VOICE_MODEL" && mv models/speaker.onnx.part models/speaker.onnx || echo "Could not download it. Voice recognition will be off."
   fi
   PORT=$PORT nohup node_modules/.bin/tsx server/index.ts >"$LOG" 2>&1 &!
   for i in {1..40}; do

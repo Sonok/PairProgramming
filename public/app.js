@@ -41,6 +41,7 @@ let stale = false; // the screen differs from what Gemini has
 let gate = createGate();
 let muted = false; // nothing is spoken, typed, or done while this is on
 let micOff = false; // muted with the button: the mic is not sent at all
+let voiceOnly = false; // only speech that sounds like you is heard
 let holding = false; // in noise mode: you are being heard right now
 let holdToTalk = false; // noise mode: the mic is heard only while the bar's button is on, or the right Option key is held
 
@@ -48,6 +49,8 @@ $('toggle').onclick = () => (running ? stop() : start().catch(fail));
 $('hold').onclick = () => {
   ws?.send(JSON.stringify({ type: 'talk', holdToTalk: !holdToTalk }));
 };
+$('voice').onclick = () => ws?.send(JSON.stringify({ type: 'voice', on: !voiceOnly }));
+$('learn').onclick = () => ws?.send(JSON.stringify({ type: 'learn' }));
 $('mute').onclick = () => {
   // The button is the full mute: the mic stops leaving the browser. Saying "mute"
   // keeps the mic on so that "unmute" can be heard.
@@ -72,6 +75,7 @@ async function start() {
   $('share').disabled = false;
   $('mute').disabled = false;
   $('hold').disabled = false;
+  $('voice').disabled = $('learn').disabled = false;
 
   // Playback runs at 24 kHz, the rate of Gemini's audio.
   playCtx = new AudioContext({ sampleRate: 24000 });
@@ -107,6 +111,8 @@ function stop() {
   $('share').disabled = true;
   $('mute').disabled = true;
   $('hold').disabled = true;
+  $('voice').disabled = $('learn').disabled = true;
+  showVoice({});
   holdToTalk = false;
   $('hold').textContent = 'Noise mode: off';
   $('hold').className = 'secondary';
@@ -347,6 +353,13 @@ function onServerMessage(e) {
   } else if (msg.type === 'mode') {
     setMode(msg.mode);
     tones([msg.mode === 'typing' ? 990 : 520]); // one high note: typing has started; one middle note: another mode
+  } else if (msg.type === 'voice') {
+    showVoice(msg);
+  } else if (msg.type === 'voice-score') {
+    // How alike the last speech was to your voice, so the pass mark can be judged.
+    const score = msg.score === undefined ? 'too short' : msg.score.toFixed(2);
+    $('voice').textContent = `Only my voice: on (${score}, ${msg.you ? 'you' : 'not you'})`;
+    $('voice').className = msg.you ? '' : 'secondary';
   } else if (msg.type === 'ack') {
     acknowledge(msg.text, msg.aloud);
   } else if (msg.type === 'talk') {
@@ -399,6 +412,14 @@ function acknowledge(text, aloud) {
   say.onend = say.onerror = () => (deafUntil = performance.now() + 250);
   speechSynthesis.cancel(); // only the latest command is worth hearing
   speechSynthesis.speak(say);
+}
+
+function showVoice({ available = true, learned = false, on = false, learning }) {
+  voiceOnly = on;
+  $('voice').textContent = `Only my voice: ${on ? 'on' : 'off'}`;
+  $('voice').className = on ? '' : 'secondary';
+  $('learn').textContent = learning !== undefined ? `Learning… ${Math.round(learning * 100)}%` : learned ? 'Learn my voice again' : 'Learn my voice';
+  if (!available) showDetail('Voice recognition needs its model. Run bin/pair restart to download it.');
 }
 
 function showDetail(text) {

@@ -29,6 +29,9 @@ when one is heard.
 | "computer, quiet" (or "hush") | Cuts off what Gemini is saying right now. Nothing else changes. |
 | "computer, noise mode" (or "push to talk") | Noise mode on: you are heard only while the button at the bottom of the screen is switched on. For noisy places. |
 | "computer, hands free" | Noise mode off: the mic is open again. |
+| "computer, learn my voice" | Learns your voice from the next twelve seconds of talking. See "Only my voice". |
+| "computer, voice only" | Only speech that sounds like you is heard. |
+| "computer, everyone" (or "anyone") | Anyone is heard again. |
 | "computer, mute" | Mutes. Say "unmute" to come back. |
 | "computer, English" (or Spanish, Hindi, …) | Changes the language. See "Language". |
 
@@ -250,6 +253,30 @@ of the time it hears silence, so nothing around you can start a turn or interrup
   beside you, is heard while the button is on.
 - This uses the same typing helper and Accessibility permission as typing mode.
 
+### Only my voice
+
+Noise mode keeps other people out by having you switch the mic on and off. Voice
+recognition does it without the button: it learns what you sound like and passes on
+only speech that sounds like you.
+
+- Say "computer, learn my voice", or click **Learn my voice**, and keep talking
+  normally for about twelve seconds. Say "computer, voice only" (or click **Only my
+  voice**) to turn it on, and "computer, everyone" to turn it off.
+- Each time someone starts talking, the first second is held back and compared with
+  your voice. If it is you, it is sent on and the rest follows live. If it is not,
+  Gemini gets silence. It keeps checking, twice a second, in case someone else takes
+  over. The cost is that Gemini hears the start of each thing you say a second late.
+- The button shows the score of the last speech, from 0 to 1, and whether it counted
+  as you. It counts at 0.5 or more. If you are being cut off, lower it by starting
+  with `VOICE_MATCH=0.4 bin/pair restart`; if other people get through, raise it.
+- A word shorter than half a second ("yes", "stop") is too short to tell, and is let
+  through only within a few seconds of something that was you.
+- If it stops hearing you, the spoken command will not get through either: click
+  **Only my voice** on the page to turn it off.
+- It runs on this computer with a 26 MB model that `bin/pair` downloads once to
+  `models/`. Your voice is kept in `voiceprint.json`, as numbers and not as sound,
+  and neither is in git. It works with noise mode: both can be on.
+
 ### Language
 
 Gemini speaks English and takes what you say as English, and does not change on its
@@ -384,6 +411,7 @@ for it, including what it sees on your screen.
 | `server/claude.ts` | Runs tasks in Claude Code through the Agent SDK. Defines the two workers and what each is allowed to do. |
 | `server/commands.ts` | The "computer" commands: the words that can follow "computer" and what each means. |
 | `server/typing.ts` | Sends keystrokes to the frontmost app: typing, backspace, and Return. |
+| `server/voice.ts` | Voice recognition: learns your voice and passes on only speech that sounds like it. |
 | `native/keys.swift` | The small native program that presses the keys and shows the noise mode bar and watches the right Option key. `bin/pair` compiles it the first time; without it typing mode falls back to `osascript`, which is slower. |
 | `server/dictation.ts` | Typing mode: types your words as they arrive and handles "send it", "scratch that", and "clean it up". |
 | `server/memory.ts` | Reads and updates `memory.md`, the agent's private notes about you. |

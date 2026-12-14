@@ -11,6 +11,7 @@
     "@modelcontextprotocol/sdk": "1.32.2",
     "@playwright/mcp": "^0.0.87",
     "express": "^5.3.0",
+    "sherpa-onnx-node": "^2.0.4",
     "ws": "^8.23.0",
     "zod": "^4.6.7"
   },

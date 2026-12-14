@@ -10,4 +10,6 @@ uploads
 *.pdf
 .DS_Store
 native/keys
+models
+voiceprint.json
 .server.log.build
