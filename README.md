@@ -29,6 +29,8 @@ when one is heard.
 | "computer, quiet" (or "hush") | Cuts off what Gemini is saying right now. Nothing else changes. |
 | "computer, noise mode" (or "push to talk") | Noise mode on: you are heard only while the button at the bottom of the screen is switched on. For noisy places. |
 | "computer, hands free" | Noise mode off: the mic is open again. |
+| "computer, read" | Reads out the text you have highlighted. See "Reading aloud". |
+| "computer, reading mode" | Reads whatever you highlight from now on. Say it again to stop. |
 | "computer, whisper" (or "soft", "low") | Quiet voice on: you can talk low and Gemini answers quietly. |
 | "computer, normal voice" | Quiet voice off. |
 | "computer, learn my voice" | Learns your voice from the next twelve seconds of talking. See "Only my voice". |
@@ -254,6 +256,24 @@ of the time it hears silence, so nothing around you can start a turn or interrup
   around you do not set it. It still goes by loudness: someone as loud as you, right
   beside you, is heard while the button is on.
 - This uses the same typing helper and Accessibility permission as typing mode.
+
+### Reading aloud
+
+Highlight some text, in any app, and have it read to you, word for word, in Gemini's
+voice. Talk over it, or say "computer, quiet", to stop it, and ask about what you
+heard as usual.
+
+- **Once:** highlight, then say "computer, read".
+- **Every time:** say "computer, reading mode", or click **Read highlights**. From then
+  on whatever you highlight is read about a second after you let go. Say it again, or
+  click again, to stop.
+- Most apps (Preview, Notes, editors, terminals) tell the app what is highlighted.
+  Browsers usually do not. For those, "computer, read" presses Command-C for you to
+  get the words, and puts your clipboard back. In reading mode that only happens
+  when the screen is shared, since that is how the app sees that you highlighted
+  something.
+- Up to about 6,000 characters are read at a time. Nothing is read while muted or in
+  typing mode.
 
 ### Quiet voice, for talking low
 

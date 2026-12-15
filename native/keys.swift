@@ -5,7 +5,9 @@
 //   {"op":"backspace","count":5}     presses Delete that many times
 //   {"op":"return"}                  presses Return
 //
-// Each request gets one line back: {"app":"Terminal"} naming the app that was in front,
+//   {"op":"selection","copy":true}  replies {"text":"..."}: the text highlighted in the app in front
+//
+// Each other request gets one line back: {"app":"Terminal"} naming the app that was in front,
 // or {"error":"..."}.
 //
 // For push-to-talk it also shows a small bar at the bottom of the screen, with a button
@@ -30,6 +32,41 @@ func press(_ key: CGKeyCode, text: [UniChar]? = nil) {
     event.post(tap: .cghidEventTap)
   }
   usleep(1500) // apps drop keys that arrive with no gap at all
+}
+
+// The text highlighted in the app in front, or "" if there is none. Apps are asked for it
+// directly first. Many (most browsers) do not answer, and with `copy` set those are sent
+// Command-C instead, after which the clipboard is put back as it was.
+func selectedText(copy: Bool) -> String {
+  var focused: CFTypeRef?
+  if AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute as CFString, &focused) == .success, let focused {
+    var value: CFTypeRef?
+    if AXUIElementCopyAttributeValue(focused as! AXUIElement, kAXSelectedTextAttribute as CFString, &value) == .success,
+       let text = value as? String, !text.isEmpty {
+      return text
+    }
+  }
+  guard copy else { return "" }
+  let board = NSPasteboard.general
+  let before = board.changeCount
+  let saved: [[NSPasteboard.PasteboardType: Data]] = (board.pasteboardItems ?? []).map { item in
+    Dictionary(uniqueKeysWithValues: item.types.compactMap { type in item.data(forType: type).map { (type, $0) } })
+  }
+  for down in [true, false] {
+    guard let event = CGEvent(keyboardEventSource: source, virtualKey: 8, keyDown: down) else { continue } // 8 is C
+    event.flags = .maskCommand
+    event.post(tap: .cghidEventTap)
+  }
+  for _ in 0..<30 where board.changeCount == before { usleep(10_000) } // up to 0.3 s for the app to copy
+  guard board.changeCount != before else { return "" }
+  let text = board.string(forType: .string) ?? ""
+  board.clearContents()
+  board.writeObjects(saved.map { types in
+    let item = NSPasteboardItem()
+    for (type, data) in types { item.setData(data, forType: type) }
+    return item
+  })
+  return text
 }
 
 let output = NSLock() // two threads write lines; each line must go out whole
@@ -219,6 +256,11 @@ while let line = readLine() {
   if op == "bar" {
     let show = request["show"] as? Bool ?? false
     DispatchQueue.main.async { bar.set(visible: show) }
+    continue
+  }
+  if op == "selection" {
+    guard AXIsProcessTrusted() else { reply(["error": "not allowed"]); continue }
+    reply(["text": selectedText(copy: request["copy"] as? Bool ?? false)])
     continue
   }
   if op == "flash" {

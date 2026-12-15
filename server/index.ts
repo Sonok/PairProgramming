@@ -9,7 +9,7 @@ import { browserUrl, stopBrowser } from './browser.ts';
 import { browserConfig, ClaudeWorker, typistConfig, writerConfig, type ClaudeEventKind } from './claude.ts';
 import { COMMAND, findCommand, languageNamed, type Command, type Language, type Mode } from './commands.ts';
 import { Dictation } from './dictation.ts';
-import { flash, onHold, showBar } from './typing.ts';
+import { flash, onHold, selection, showBar } from './typing.ts';
 import { Enrolment, VoiceMatcher, voiceAvailable, voiceprint } from './voice.ts';
 import { forget, memoryFile, readMemory, remember } from './memory.ts';
 import { GeminiLive, model } from './gemini.ts';
@@ -78,6 +78,52 @@ wss.on('connection', (ws: WebSocket) => {
     if (stopHold) showBar(holdToTalk);
     send({ type: 'talk', holdToTalk, holding, unavailable: on && !stopHold });
     if (stopHold) announce(holdToTalk ? 'Noise mode on' : 'Hands free', true);
+  };
+  // Reading aloud: the text you highlight, in any app, is read out by Gemini, word for
+  // word. "Computer, read" does it once. In reading mode it happens each time you
+  // highlight something new.
+  const MAX_READ = 6000; // characters; about six minutes of speech
+  let reader = false;
+  let readerTimer: NodeJS.Timeout | undefined;
+  let highlightTimer: NodeJS.Timeout | undefined;
+  let lastRead = '';
+  let seen = ''; // the highlight at the last look, read once it has stopped changing
+  const readAloud = (text: string) => {
+    const clean = text.replace(/\s+/g, ' ').trim();
+    if (!clean || muted || mode === 'typing') return false;
+    lastRead = clean;
+    hush = false;
+    send({ type: 'interrupted' }); // whatever was being said gives way
+    flash('Reading');
+    gemini?.tell(
+      `(Note from the app: the developer highlighted the text below and wants to hear it. Read it aloud exactly as written, word for word, from start to finish. Say nothing before it and nothing after it. Do not summarise, explain, translate, or comment. Read code and symbols the way a programmer would say them.${clean.length > MAX_READ ? ' It was cut short for length: when you reach the end, say that it stops there.' : ''})\n\n${clean.slice(0, MAX_READ)}`,
+    );
+    return true;
+  };
+  const readSelection = async () => {
+    if (readAloud(await selection(true))) return;
+    if (!lastFrame) return announce('Nothing is highlighted', true);
+    // The app could not get the words itself, but Gemini can see them on the shared screen.
+    flash('Reading');
+    gemini?.tell('(Note from the app: the developer wants to hear the text that is highlighted on their screen, the words in the latest close-up picture. Read it aloud exactly as written, word for word. Say nothing before it and nothing after it. If nothing is highlighted, say "nothing is highlighted".)');
+  };
+  // In reading mode: look twice a second, and read a highlight once it has held still.
+  const lookForHighlight = async () => {
+    const text = (await selection(false)).replace(/\s+/g, ' ').trim();
+    if (text && text === seen && text !== lastRead) readAloud(text);
+    seen = text;
+  };
+  const setReader = (on: boolean) => {
+    reader = on;
+    clearInterval(readerTimer);
+    clearTimeout(highlightTimer);
+    seen = '';
+    if (on) {
+      void selection(false).then((now) => (lastRead = now.replace(/\s+/g, ' ').trim())); // what is highlighted already is not read
+      readerTimer = setInterval(() => void lookForHighlight(), 500);
+    }
+    send({ type: 'reader', on });
+    announce(on ? 'Reading mode on' : 'Reading mode off', true);
   };
   // Quiet voice, for talking low. The page does the work (see gate.js): the mic asks for
   // less and is turned up, and Gemini's voice is turned down.
@@ -306,6 +352,12 @@ wss.on('connection', (ws: WebSocket) => {
       if (wasTyping) dictation.take(COMMAND);
       return;
     }
+    if (command === 'read' || command === 'reader') {
+      if (wasTyping) dictation.take(COMMAND);
+      if (command === 'read') void readSelection();
+      else setReader(!reader);
+      return;
+    }
     if (command === 'soft' || command === 'normal') {
       if (wasTyping) dictation.take(COMMAND);
       setSoft(command === 'soft');
@@ -369,6 +421,15 @@ wss.on('connection', (ws: WebSocket) => {
       else if (data[0] === TAG_HIGHLIGHT && !muted) {
         console.log('[highlight] close-up sent,', data.length - 1, 'bytes');
         gemini?.sendVideo(data.subarray(1));
+        // In reading mode a highlight seen on the shared screen is read too. This is for the
+        // apps that will not say what is highlighted (browsers): they are sent Command-C.
+        if (reader) {
+          clearTimeout(highlightTimer);
+          highlightTimer = setTimeout(async () => {
+            const text = (await selection(true)).replace(/\s+/g, ' ').trim();
+            if (reader && text && text !== lastRead) readAloud(text);
+          }, 900);
+        }
       }
       return;
     }
@@ -377,6 +438,7 @@ wss.on('connection', (ws: WebSocket) => {
     if (msg.type === 'voice') return setVoiceOnly(!!msg.on);
     if (msg.type === 'learn') return learnVoice();
     if (msg.type === 'soft') return setSoft(!!msg.on);
+    if (msg.type === 'reader') return setReader(!!msg.on);
     if (msg.type === 'screen') {
       if (!msg.on) lastFrame = undefined;
       return;
@@ -436,6 +498,8 @@ wss.on('connection', (ws: WebSocket) => {
   ws.on('close', () => {
     if (stopHold && holdToTalk) showBar(false);
     clearTimeout(enrolmentTimer);
+    clearInterval(readerTimer);
+    clearTimeout(highlightTimer);
     stopHold?.();
     gemini?.stop();
     writer.cancel();

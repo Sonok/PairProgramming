@@ -94,6 +94,8 @@ $('hold').onclick = () => {
   ws?.send(JSON.stringify({ type: 'talk', holdToTalk: !holdToTalk }));
 };
 $('voice').onclick = () => ws?.send(JSON.stringify({ type: 'voice', on: !voiceOnly }));
+let reader = false; // whatever you highlight is read aloud
+$('reader').onclick = () => ws?.send(JSON.stringify({ type: 'reader', on: !reader }));
 $('soft').onclick = () => ws?.send(JSON.stringify({ type: 'soft', on: !soft }));
 $('learn').onclick = () => ws?.send(JSON.stringify({ type: 'learn' }));
 $('mute').onclick = () => {
@@ -116,7 +118,7 @@ async function start() {
   $('share').disabled = false;
   $('mute').disabled = false;
   $('hold').disabled = false;
-  $('voice').disabled = $('learn').disabled = $('soft').disabled = false;
+  $('voice').disabled = $('learn').disabled = $('soft').disabled = $('reader').disabled = false;
 
   // Playback runs at 24 kHz, the rate of Gemini's audio.
   playCtx = new AudioContext({ sampleRate: 24000 });
@@ -158,8 +160,9 @@ function stop() {
   $('share').disabled = true;
   $('mute').disabled = true;
   $('hold').disabled = true;
-  $('voice').disabled = $('learn').disabled = $('soft').disabled = true;
+  $('voice').disabled = $('learn').disabled = $('soft').disabled = $('reader').disabled = true;
   showSoft(false);
+  showReader(false);
   showVoice({});
   holdToTalk = false;
   $('hold').textContent = 'Noise mode: off';
@@ -402,6 +405,8 @@ function onServerMessage(e) {
   } else if (msg.type === 'mode') {
     setMode(msg.mode);
     tones([msg.mode === 'typing' ? 990 : 520]); // one high note: typing has started; one middle note: another mode
+  } else if (msg.type === 'reader') {
+    showReader(msg.on);
   } else if (msg.type === 'soft') {
     showSoft(msg.on);
   } else if (msg.type === 'voice') {
@@ -464,6 +469,12 @@ function acknowledge(text, aloud) {
   say.onend = say.onerror = () => (deafUntil = performance.now() + 250);
   speechSynthesis.cancel(); // only the latest command is worth hearing
   speechSynthesis.speak(say);
+}
+
+function showReader(on) {
+  reader = on;
+  $('reader').textContent = `Read highlights: ${on ? 'on' : 'off'}`;
+  $('reader').className = on ? '' : 'secondary';
 }
 
 function showSoft(on) {

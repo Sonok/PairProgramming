@@ -36,11 +36,11 @@ function startHelper() {
   child.on('exit', (code) => stopped(`code ${code}`));
   child.stdin.on('error', () => {}); // a write to a helper that just died; 'exit' reports it
   createInterface({ input: child.stdout }).on('line', (line) => {
-    const reply = JSON.parse(line) as { app?: string; error?: string; hold?: boolean; bar?: boolean };
+    const reply = JSON.parse(line) as { app?: string; text?: string; error?: string; hold?: boolean; bar?: boolean };
     if (typeof reply.hold === 'boolean') return holdListeners.forEach((listener) => listener(reply.hold!));
     if (typeof reply.bar === 'boolean') return; // you hid the bar; the right Option key still works
     if (reply.error) answer?.reject(new Error(reply.error === 'not allowed' ? BLOCKED : reply.error));
-    else answer?.resolve(reply.app ?? '');
+    else answer?.resolve(reply.text ?? reply.app ?? ''); // the highlighted text, for a selection request
     answer = undefined;
   });
   return child;
@@ -72,7 +72,7 @@ export function flash(text: string) {
   helper.stdin.write(`${JSON.stringify({ op: 'flash', text })}\n`);
 }
 
-function viaHelper(action: Action): Promise<string> {
+function viaHelper(action: Action | { op: 'selection'; copy: boolean }): Promise<string> {
   return new Promise((resolve, reject) => {
     helper ??= startHelper();
     answer = { resolve, reject };
@@ -105,6 +105,16 @@ function viaScript(action: Action): Promise<string> {
       reject(new Error(/not allowed|1002|-1743|-25211/.test(reason) ? BLOCKED : reason));
     });
   });
+}
+
+// The text highlighted in the app in front, or '' if there is none or it cannot be had.
+// Apps are asked directly; with `copy`, one that does not answer is sent Command-C and
+// the clipboard is put back afterwards.
+export function selection(copy: boolean): Promise<string> {
+  if (process.platform !== 'darwin') return Promise.resolve('');
+  const result = queue.then(() => (helperFailed ? '' : viaHelper({ op: 'selection', copy })));
+  queue = result.catch(() => {});
+  return result.catch(() => '');
 }
 
 // Runs one action after the ones before it. `action` is worked out only when its turn
