@@ -439,9 +439,11 @@ wss.on('connection', (ws: WebSocket) => {
     if (isBinary) {
       if (data[0] === TAG_AUDIO) {
         const pcm = data.subarray(1);
-        if (enrolment) learnFrom(pcm);
-        if (holdToTalk && !holding && soft) cleaner.listen(pcm); // train mode, button off: all of this is noise
-        if (enrolment || (holdToTalk && !holding)) gemini?.sendAudio(Buffer.alloc(pcm.length));
+        const learning = !!enrolment;
+        // In quiet voice the mic comes unfiltered, so it is cleaned first, or the room would be learned too.
+        if (learning) learnFrom(soft ? cleaner.clean(pcm) : pcm);
+        else if (holdToTalk && !holding && soft) cleaner.listen(pcm); // train mode, button off: all of this is noise
+        if (learning || (holdToTalk && !holding)) gemini?.sendAudio(Buffer.alloc(pcm.length));
         else {
           const mine = soft ? cleaner.clean(pcm) : pcm; // quiet voice, and with it train mode
           if (matcher) for (const heard of matcher.feed(mine)) gemini?.sendAudio(heard);
