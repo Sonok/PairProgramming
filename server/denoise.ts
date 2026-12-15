@@ -9,7 +9,8 @@ const MODEL = path.join(import.meta.dirname, '..', 'models', 'denoise.onnx');
 const RATE = 16000;
 const LEVEL = 0.1; // the cleaned voice is turned up to about this (a normal voice is 0.05 to 0.2)
 const MOST = 30; // but never by more than this many times
-const FLOOR = 0.0015; // what is left under this is the noise that got through, and is not turned up
+const FLOOR = 0.003; // what is left under this is the noise that got through, and says nothing about your voice
+const UNKNOWN = 4; // how much it is turned up before your voice has been heard
 
 interface Model {
   run(audio: { samples: Float32Array; sampleRate: number }): { samples: Float32Array };
@@ -55,7 +56,7 @@ export class Cleaner {
     // Follows your voice up quickly and down slowly, so the gaps between words do not
     // pull the level down and get the leftover noise turned up.
     if (level > FLOOR) this.voice += (level - this.voice) * (level > this.voice ? 0.3 : 0.02);
-    const times = this.voice ? Math.min(MOST, Math.max(1, LEVEL / this.voice)) : 1;
+    const times = this.voice ? Math.min(MOST, Math.max(1, LEVEL / this.voice)) : UNKNOWN;
     const cleaned = Buffer.alloc(out.length * 2);
     for (let i = 0; i < out.length; i++) cleaned.writeInt16LE(Math.max(-0x8000, Math.min(0x7fff, Math.round(out[i] * times * 0x8000))), i * 2);
     return cleaned;
