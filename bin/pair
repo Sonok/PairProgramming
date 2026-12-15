@@ -52,6 +52,8 @@ start() {
   if [[ ! -s models/denoise.onnx ]]; then
     curl -fsSL -o models/denoise.onnx.part "$DENOISE_MODEL" && mv models/denoise.onnx.part models/denoise.onnx || echo "Could not download the noise removal model. Train mode will send the mic as it is."
   fi
+  # "Read Aloud with Pair" in the right-click menu of every app, put there once.
+  [[ -d "$HOME/Library/Services/Read Aloud with Pair.workflow" ]] || bin/install-service $PORT
   PORT=$PORT nohup node_modules/.bin/tsx server/index.ts >"$LOG" 2>&1 &!
   for i in {1..40}; do
     [[ -n $(server_pid) ]] && { echo "Started at $URL"; return 0; }

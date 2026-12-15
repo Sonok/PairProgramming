@@ -67,16 +67,17 @@ function louder(chunk) {
 // other way round: noise removal takes a faint voice or a whisper for noise and removes
 // it, so that is off, and the browser's own gain is on.
 //
-// Train mode (quiet voice and noise mode together) wants the mic untouched: the server
+// Quiet voice, and train mode with it, wants the mic untouched when it can have it: the server
 // takes the noise out itself, with a model that keeps a faint voice, and the browser
 // doing it first only removes what that model needs.
 const MICS = {
   normal: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: false, voiceIsolation: true },
   soft: { channelCount: 1, echoCancellation: true, noiseSuppression: false, autoGainControl: true, voiceIsolation: false },
-  train: { channelCount: 1, echoCancellation: true, noiseSuppression: false, autoGainControl: false, voiceIsolation: false },
+  raw: { channelCount: 1, echoCancellation: true, noiseSuppression: false, autoGainControl: false, voiceIsolation: false },
 };
 const train = () => soft && holdToTalk;
-const micWanted = () => (train() ? (canClean ? 'train' : 'normal') : soft ? 'soft' : 'normal');
+const micWanted = () => (soft ? (canClean ? 'raw' : train() ? 'normal' : 'soft') : 'normal');
+const raw = () => soft && canClean; // the server cleans the mic and finds your voice in it
 let micOpened = 'normal';
 function openMic() {
   micOpened = micWanted();
@@ -152,10 +153,10 @@ async function start() {
   const capture = new AudioWorkletNode(captureCtx, 'pcm-capture');
   capture.port.onmessage = (e) => {
     showLevel(new Int16Array(e.data));
-    // In train mode nothing is filtered here: the talk button says when you are talking,
-    // and the server cleans up what the mic heard.
-    for (const chunk of train() ? [new Int16Array(e.data)] : gate(new Int16Array(e.data), holdToTalk, !holdToTalk || holding, soft)) {
-      if (!micOff) sendBinary(TAG_AUDIO, performance.now() < deafUntil ? new ArrayBuffer(chunk.byteLength) : (soft && !train() ? louder(chunk) : chunk).buffer);
+    // In quiet voice nothing is filtered here: the server cleans up what the mic heard and
+    // finds your voice in what is left.
+    for (const chunk of raw() ? [new Int16Array(e.data)] : gate(new Int16Array(e.data), holdToTalk, !holdToTalk || holding, soft)) {
+      if (!micOff) sendBinary(TAG_AUDIO, performance.now() < deafUntil ? new ArrayBuffer(chunk.byteLength) : (soft && !raw() ? louder(chunk) : chunk).buffer);
     }
     // Screen sending is driven from here, not a timer: browsers slow timers down
     // in background tabs, and this page is usually in the background.

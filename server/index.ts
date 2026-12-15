@@ -40,6 +40,16 @@ app.use(express.static(path.join(import.meta.dirname, '..', 'public')));
 const server = createServer(app);
 
 // Only pages served by this app may open the socket, not other sites in the browser.
+// "Read Aloud with Pair" in the right-click menu (bin/install-service) sends the text you
+// highlighted here. Only something on this computer can reach the server at all, and the
+// header keeps out web pages, which cannot send it to another site without asking first.
+let readHere: ((text: string) => boolean) | undefined; // set by the session that is running
+app.post('/read', express.text({ type: '*/*', limit: '1mb' }), (req, res) => {
+  if (req.get('X-Pair-Read') !== '1' || req.get('Origin')) return void res.status(403).end();
+  if (!readHere) return void res.status(409).send('Not running. Press Start on the page first.');
+  res.send(readHere(typeof req.body === 'string' ? req.body : '') ? 'Reading.' : 'Nothing to read, or muted.');
+});
+
 const wss = new WebSocketServer({
   server,
   path: '/ws',
@@ -71,7 +81,7 @@ wss.on('connection', (ws: WebSocket) => {
   let holdToTalk = false;
   let holding = false; // true while the button is on or the key is held
   const stopHold = onHold((on) => {
-    if (on && !holding) cleaner.reset();
+    if (on && !holding) cleaner.start();
     holding = on;
     if (holdToTalk) send({ type: 'talk', holdToTalk, holding });
   });
@@ -113,6 +123,8 @@ wss.on('connection', (ws: WebSocket) => {
     );
     return true;
   };
+  const readForMenu = (text: string) => readAloud(text);
+  readHere = readForMenu;
   const readSelection = async () => {
     if (readAloud(await selection(true))) return;
     if (!lastFrame) return announce('Nothing is highlighted', true);
@@ -428,9 +440,10 @@ wss.on('connection', (ws: WebSocket) => {
       if (data[0] === TAG_AUDIO) {
         const pcm = data.subarray(1);
         if (enrolment) learnFrom(pcm);
+        if (holdToTalk && !holding && soft) cleaner.listen(pcm); // train mode, button off: all of this is noise
         if (enrolment || (holdToTalk && !holding)) gemini?.sendAudio(Buffer.alloc(pcm.length));
         else {
-          const mine = holdToTalk && soft ? cleaner.clean(pcm) : pcm; // train mode
+          const mine = soft ? cleaner.clean(pcm) : pcm; // quiet voice, and with it train mode
           if (matcher) for (const heard of matcher.feed(mine)) gemini?.sendAudio(heard);
           else gemini?.sendAudio(mine);
         }
@@ -522,6 +535,7 @@ wss.on('connection', (ws: WebSocket) => {
     clearTimeout(enrolmentTimer);
     clearInterval(readerTimer);
     clearTimeout(highlightTimer);
+    if (readHere === readForMenu) readHere = undefined;
     stopHold?.();
     gemini?.stop();
     writer.cancel();

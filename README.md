@@ -265,6 +265,11 @@ voice. Talk over it, or say "computer, quiet", to stop it, and ask about what yo
 heard as usual.
 
 - **Once:** highlight, then say "computer, read".
+- **From the right-click menu:** highlight, right-click, and choose **Read Aloud with
+  Pair** (it may be under **Services**). This works in browsers too, with no screen
+  sharing. `bin/pair` adds the menu item the first time it starts; it is a Quick Action
+  in `~/Library/Services`, and you can switch it off in System Settings, under
+  Keyboard, Keyboard Shortcuts, Services.
 - **Every time:** say "computer, reading mode", or click **Read highlights**. From then
   on whatever you highlight is read about a second after you let go. Say it again, or
   click again, to stop.
@@ -283,16 +288,18 @@ when you drop your voice it stops hearing you. Quiet voice is for that.
 
 - Say "computer, whisper" (or "soft", "low"), or click **Quiet voice**. Say "computer,
   normal voice", or click it again, to go back.
-- The browser's noise removal is switched off, because it takes a faint voice or a
-  whisper for noise and removes it, and its automatic gain is switched on.
-- The filter asks for much less: a sound only has to be half as loud again as the
-  room, however loud you usually are, and words that trail off are kept.
-- Your voice is turned up to a normal speaking level before Gemini gets it, by up to
-  forty times, and Gemini is set to take a faint sound as you starting to talk.
-  Gemini's own voice is turned down to about a third.
+- The mic is taken as it is, with the browser's noise removal off, because that takes
+  a faint voice for noise and removes it.
+- A small model on this computer (`models/denoise.onnx`) takes the noise out instead
+  and leaves the speech. With the room, the keyboard, and any hum gone, whatever is
+  still there is a voice, however faint, and that is how it knows you are talking.
+  It does not go by how loud you are.
+- What it finds is turned up to a normal speaking level, and the rest is sent as
+  silence. Gemini is set to take a faint sound as you starting to talk, and its own
+  voice is turned down to about a third.
 - Switching it reconnects to Gemini, which takes a second or two. The conversation
   carries on from where it was.
-- It is meant for quiet places. Somewhere noisy it will let the room in.
+- Somewhere loud, use train mode, below: the same thing with a talk button.
 - "Computer, quiet" is a different thing: it cuts off what Gemini is saying.
 
 ### Train mode: a low voice in a loud place
@@ -306,6 +313,10 @@ not try to.
 - Click the talk button at the bottom of the screen (or hold the right Option key),
   say it low, and click again. While the button is on, everything the mic hears goes
   through, however faint. While it is off, Gemini hears silence.
+- While the button is off, everything the mic hears is known to be noise, so that is
+  when the noise is measured. A voice is then whatever stands clear of it. And for a
+  second and a half after you click, everything is sent on whether a voice has been
+  found yet or not, since you clicked because you are about to talk.
 - What the mic heard is cleaned before Gemini gets it: a small model on this computer
   (`models/denoise.onnx`, half a megabyte, downloaded once by `bin/pair`) takes the
   noise out and leaves the speech, and what is left is turned up to a normal speaking
