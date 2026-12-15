@@ -17,9 +17,10 @@ const STRICT_NEAR_VOICE = 0.55; // a sound has to be over half as loud as you to
 const STRICT_HOLD = 6; // and less of the room is let through after your last word
 const STRICT_STAY = 0.6; // but once open, this fraction of the opening level keeps it open, so the soft ends of your words are kept
 // Quiet voice is the other way: for talking low, in a place that is itself quiet.
-const SOFT_OPEN_AT = 2; // only twice the room's level is asked for
-const SOFT_QUIETEST = 0.002;
-const SOFT_STAY = 0.6; // of the opening level keeps it open, so words that trail off are kept
+const SOFT_OPEN_AT = 1.5; // only half as much again as the room's level is asked for
+const SOFT_QUIETEST = 0.0005; // a whisper close to the mic is about 0.002
+const SOFT_ONSET = 2; // a whisper wavers, so two chunks in a row are enough
+const SOFT_HOLD = 20; // and it is kept open longer after each sound, so words that trail off are kept
 const LEAD = ONSET + 2; // chunks from just before the gate opened that are sent too
 
 // True for a beep or other pure tone: the wave crosses zero at an even pace. In a voice
@@ -62,7 +63,7 @@ export function createGate() {
     const bar = soft ? Math.max(noise * SOFT_OPEN_AT, SOFT_QUIETEST) : Math.max(room, QUIETEST, voice * (strict ? STRICT_NEAR_VOICE : NEAR_VOICE));
     const tone = isTone(chunk);
     const loud = level > bar && !tone;
-    const stay = (soft ? level > bar * SOFT_STAY : strict && level > bar * STRICT_STAY) && !tone;
+    const stay = strict && !soft && level > bar * STRICT_STAY && !tone;
     // The noise estimate falls quickly and rises slowly, and barely rises at all while you talk.
     noise = Math.max(0.0005, level < noise ? (noise + level) / 2 : noise + (level - noise) * (open ? 0.0005 : 0.02));
     run = loud ? run + 1 : 0;
@@ -75,11 +76,11 @@ export function createGate() {
       voice *= 0.999; // forgets over about half a minute, in case you moved or speak more softly
     }
 
-    if (loud && (open || run >= ONSET)) {
+    if (loud && (open || run >= (soft ? SOFT_ONSET : ONSET))) {
       const out = open ? [chunk] : [...before, chunk];
       if (!voice && yours) voice = level;
       before = [];
-      open = strict ? STRICT_HOLD : HOLD;
+      open = soft ? SOFT_HOLD : strict ? STRICT_HOLD : HOLD;
       return out;
     }
     if (open) {

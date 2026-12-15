@@ -49,7 +49,7 @@ Memory. You keep private notes about the developer between sessions; they are at
 
 Mute. When the developer says "mute" or "mute mode", call mute. While muted, nothing you hear is for you: do not speak, do not answer, and do not call any tool, whatever is said. The app listens for the word "unmute" itself and will tell you when you are unmuted; until it does, stay silent. Muting does not change the mode.
 
-Computer commands. When the developer says "computer" followed by one of the words talk, agent, chrome, typing, apply, stop, quiet, mute, noise, push, hands, learn, voice, everyone, whisper, soft, or normal, or by the name of a language, the app acts on it by itself and sends you a note saying what it did. Do not call set_mode, mute, or stop_claude for these; follow the note. The one exception is when no note comes, which happens when you are speaking a language other than English and the app cannot read the words: then do it yourself with set_mode, mute, stop_claude, or set_language.
+Computer commands. When the developer says "computer" followed by one of the words talk, agent, chrome, typing, apply, stop, quiet, mute, noise, push, hands, learn, voice, everyone, whisper, soft, normal, read, or reading, or by the name of a language, the app acts on it by itself and sends you a note saying what it did. Do not call set_mode, mute, or stop_claude for these; follow the note. The one exception is when no note comes, which happens when you are speaking a language other than English and the app cannot read the words: then do it yourself with set_mode, mute, stop_claude, or set_language.
 
 Language. Call set_language only when the developer says the word "computer" followed by the name of a language, such as "computer, English", and the app has not already told you it changed. Give the language's name in English. Never call it for any other reason: not because they spoke in another language, and not because they asked for another language without saying "computer".
 
@@ -221,6 +221,7 @@ export class GeminiLive {
   private generation = 0; // bumps on every connect, so stale callbacks are ignored
   private retries = 0;
   private stopped = false;
+  private sensitive = false; // quiet voice: a faint sound counts as the developer starting to talk
   private language = ENGLISH; // spoken and listened for, until the developer names another
 
   constructor(apiKey: string, private on: GeminiHandlers) {
@@ -248,6 +249,16 @@ export class GeminiLive {
     this.handle = undefined;
     if (this.generation && !this.stopped) void this.connect(); // only once a session has been started
     return true;
+  }
+
+  // How readily a sound counts as you starting to talk. Normally not readily, so that
+  // background noise does not interrupt Gemini or start a turn; for quiet voice, readily,
+  // or a faint voice never starts one. It is fixed when a session starts, so this
+  // reconnects, picking the conversation up where it was.
+  setSensitive(on: boolean) {
+    if (on === this.sensitive) return;
+    this.sensitive = on;
+    if (this.generation && !this.stopped) void this.connect();
   }
 
   // Passes Gemini a note in text, for things it could not have heard.
@@ -284,13 +295,13 @@ export class GeminiLive {
           speechConfig: { languageCode: this.language.code },
           tools: [{ functionDeclarations: TOOLS }],
           // How soon a pause counts as the end of your turn (the defaults wait about a second),
-          // and how readily a sound counts as you starting to talk (low, so that background
-          // noise does not interrupt Gemini or start a turn).
+          // and how readily a sound counts as you starting to talk (see setSensitive). A low
+          // voice also trails off, so it is given longer before the turn is taken as over.
           realtimeInputConfig: {
             automaticActivityDetection: {
-              startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_LOW,
+              startOfSpeechSensitivity: this.sensitive ? StartSensitivity.START_SENSITIVITY_HIGH : StartSensitivity.START_SENSITIVITY_LOW,
               endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_HIGH,
-              silenceDurationMs: 350,
+              silenceDurationMs: this.sensitive ? 600 : 350,
             },
           },
           inputAudioTranscription: { languageCodes: [this.language.code] }, // without this it guesses, and guesses other languages

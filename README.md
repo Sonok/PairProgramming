@@ -262,10 +262,15 @@ when you drop your voice it stops hearing you. Quiet voice is for that.
 
 - Say "computer, whisper" (or "soft", "low"), or click **Quiet voice**. Say "computer,
   normal voice", or click it again, to go back.
-- The filter asks for much less: a sound only has to be twice the level of the room,
-  however loud you usually are, and words that trail off are kept.
-- Your voice is turned up three times before Gemini gets it, and Gemini's own voice
-  is turned down to about a third.
+- The browser's noise removal is switched off, because it takes a faint voice or a
+  whisper for noise and removes it, and its automatic gain is switched on.
+- The filter asks for much less: a sound only has to be half as loud again as the
+  room, however loud you usually are, and words that trail off are kept.
+- Your voice is turned up to a normal speaking level before Gemini gets it, by up to
+  forty times, and Gemini is set to take a faint sound as you starting to talk.
+  Gemini's own voice is turned down to about a third.
+- Switching it reconnects to Gemini, which takes a second or two. The conversation
+  carries on from where it was.
 - It is meant for quiet places. Somewhere noisy it will let the room in.
 - "Computer, quiet" is a different thing: it cuts off what Gemini is saying.
 

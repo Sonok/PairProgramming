@@ -84,6 +84,7 @@ wss.on('connection', (ws: WebSocket) => {
   let soft = false;
   const setSoft = (on: boolean) => {
     soft = on;
+    gemini?.setSensitive(on);
     send({ type: 'soft', on });
     announce(on ? 'Quiet voice on' : 'Normal voice', true);
     gemini?.tell(`(Note from the app: ${on ? 'the developer is now talking quietly, somewhere quiet. Keep your answers extra short.' : 'the developer is talking at a normal level again.'} Say nothing about this.)`);

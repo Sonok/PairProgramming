@@ -26,7 +26,7 @@ const STATUS_TEXT = {
 };
 
 const $ = (id) => document.getElementById(id);
-let ws, micStream, captureCtx, playCtx, playback, loudness;
+let ws, micStream, micSource, captureNode, captureCtx, playCtx, playback, loudness;
 let running = false;
 let bubble = null; // transcript paragraph currently being filled
 let screenStream, screenVideo; // screenVideo is only used where frames can't be read directly
@@ -42,9 +42,49 @@ let gate = createGate();
 let muted = false; // nothing is spoken, typed, or done while this is on
 let micOff = false; // muted with the button: the mic is not sent at all
 let soft = false; // quiet voice: you are talking low, so less is asked of the mic and Gemini speaks quietly
-const SOFT_MIC = 3; // how much a low voice is turned up before it is sent
+const SOFT_LEVEL = 0.1; // a low voice is turned up to about this level before it is sent (a normal voice is 0.05 to 0.2)
+const SOFT_MOST = 40; // but never by more than this many times
+let softLevel = 0; // how loud your low voice has been lately
 const SOFT_PLAYBACK = 0.3; // and how much Gemini's voice is turned down
-const louder = (s) => Math.max(-0x8000, Math.min(0x7fff, s * SOFT_MIC));
+// Turns a chunk of low speech up. How far depends on how low you have been talking, and
+// changes slowly, so the words keep their shape.
+function louder(chunk) {
+  let sum = 0;
+  for (const s of chunk) sum += s * s;
+  const level = Math.sqrt(sum / chunk.length) / 0x8000;
+  if (!level) return chunk; // silence stays silence
+  // Follows your voice up quickly and down slowly, so the room between your words,
+  // which is let through for a moment, does not get turned up as if it were you.
+  softLevel = softLevel ? softLevel + (level - softLevel) * (level > softLevel ? 0.2 : 0.01) : level;
+  const times = Math.min(SOFT_MOST, Math.max(1, SOFT_LEVEL / softLevel));
+  return chunk.map((s) => Math.max(-0x8000, Math.min(0x7fff, s * times)));
+}
+
+// Opens the mic. Normally the browser cleans it up and leaves its level alone: automatic
+// gain turns the room up whenever you stop talking, which makes background voices as loud
+// as yours, and voiceIsolation is used where the browser has it. For quiet voice it is the
+// other way round: noise removal takes a faint voice or a whisper for noise and removes
+// it, so that is off, and the browser's own gain is on.
+function openMic() {
+  const audio = soft
+    ? { channelCount: 1, echoCancellation: true, noiseSuppression: false, autoGainControl: true, voiceIsolation: false }
+    : { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: false, voiceIsolation: true };
+  return navigator.mediaDevices.getUserMedia({ audio });
+}
+
+// Quiet voice was switched: the mic is opened again with the other settings.
+async function reopenMic() {
+  if (!micSource) return;
+  const next = await openMic();
+  if (!running) return next.getTracks().forEach((t) => t.stop());
+  micSource.disconnect();
+  micStream.getTracks().forEach((t) => t.stop());
+  micStream = next;
+  micSource = captureCtx.createMediaStreamSource(next);
+  micSource.connect(captureNode);
+  gate = createGate(); // levels are different now; what was learned no longer holds
+  softLevel = 0;
+}
 let voiceOnly = false; // only speech that sounds like you is heard
 let holding = false; // in noise mode: you are being heard right now
 let holdToTalk = false; // noise mode: the mic is heard only while the bar's button is on, or the right Option key is held
@@ -71,11 +111,7 @@ async function start() {
   $('detail').hidden = true;
   setStatus('connecting');
 
-  micStream = await navigator.mediaDevices.getUserMedia({
-    // No automatic gain: it turns the room up whenever you stop talking, which makes
-    // background voices as loud as yours. voiceIsolation is used where the browser has it.
-    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: false, voiceIsolation: true },
-  });
+  micStream = await openMic();
   $('mic').dataset.on = 'true';
   $('share').disabled = false;
   $('mute').disabled = false;
@@ -103,14 +139,16 @@ async function start() {
   capture.port.onmessage = (e) => {
     showLevel(new Int16Array(e.data));
     for (const chunk of gate(new Int16Array(e.data), holdToTalk, !holdToTalk || holding, soft)) {
-      if (!micOff) sendBinary(TAG_AUDIO, performance.now() < deafUntil ? new ArrayBuffer(chunk.byteLength) : (soft ? chunk.map(louder) : chunk).buffer);
+      if (!micOff) sendBinary(TAG_AUDIO, performance.now() < deafUntil ? new ArrayBuffer(chunk.byteLength) : (soft ? louder(chunk) : chunk).buffer);
     }
     // Screen sending is driven from here, not a timer: browsers slow timers down
     // in background tabs, and this page is usually in the background.
     if (screenVideo?.videoWidth) lookAt(screenVideo, screenVideo.videoWidth, screenVideo.videoHeight);
     sendFrame();
   };
-  captureCtx.createMediaStreamSource(micStream).connect(capture);
+  captureNode = capture;
+  micSource = captureCtx.createMediaStreamSource(micStream);
+  micSource.connect(capture);
 }
 
 function stop() {
@@ -128,6 +166,7 @@ function stop() {
   $('hold').className = 'secondary';
   ws?.close();
   micStream?.getTracks().forEach((t) => t.stop());
+  micSource = undefined;
   captureCtx?.close();
   playCtx?.close();
   $('toggle').textContent = 'Start';
@@ -428,7 +467,10 @@ function acknowledge(text, aloud) {
 }
 
 function showSoft(on) {
-  soft = on;
+  if (on !== soft) {
+    soft = on;
+    reopenMic().catch(fail);
+  }
   loudness?.gain.setTargetAtTime(soft ? SOFT_PLAYBACK : 1, playCtx.currentTime, 0.05);
   $('soft').textContent = `Quiet voice: ${soft ? 'on' : 'off'}`;
   $('soft').className = soft ? '' : 'secondary';
