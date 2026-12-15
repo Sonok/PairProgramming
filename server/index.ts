@@ -267,6 +267,15 @@ wss.on('connection', (ws: WebSocket) => {
       announce('Muted', true);
       return { output: 'Muted. Say nothing and do nothing until the developer says unmute.' };
     }
+    if (name === 'get_highlight') {
+      if (mode === 'typing') return { output: 'Ignored: in typing mode the developer is dictating. Say nothing.' };
+      const text = (await selection(true)).trim();
+      if (text) {
+        lastRead = text.replace(/\s+/g, ' '); // so reading mode does not read it as well
+        return { text: text.slice(0, MAX_READ), ...(text.length > MAX_READ && { note: 'Cut short for length. Say so when you reach the end.' }) };
+      }
+      return { output: lastFrame ? 'The app could not get the text. Use the latest close-up picture of the highlighted words, if there is one; otherwise say nothing is highlighted.' : 'Nothing is highlighted. Tell the developer so.' };
+    }
     if (name === 'set_language') {
       const language = languageNamed(String(args.language ?? ''));
       if (!language) return { error: 'Not a language the app has.' };
@@ -380,6 +389,12 @@ wss.on('connection', (ws: WebSocket) => {
     if (command === 'train') {
       if (wasTyping) dictation.take(COMMAND);
       setTrain(!(holdToTalk && soft));
+      return;
+    }
+    if (command === 'explain') {
+      if (wasTyping) dictation.take(COMMAND);
+      flash('Explaining');
+      gemini?.tell('(Note from the app: the developer said "explain". Call get_highlight and explain the text it gives you.)');
       return;
     }
     if (command === 'read' || command === 'reader') {

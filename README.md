@@ -31,6 +31,7 @@ when one is heard.
 | "computer, hands free" | Noise mode off: the mic is open again. |
 | "computer, train mode" | A low voice in a loud place: noise mode and quiet voice together, with the noise taken out. Say it again to stop. |
 | "computer, read" | Reads out the text you have highlighted. See "Reading aloud". |
+| "computer, explain" | Explains the text you have highlighted. |
 | "computer, reading mode" | Reads whatever you highlight from now on. Say it again to stop. |
 | "computer, whisper" (or "soft", "low") | Quiet voice on: you can talk low and Gemini answers quietly. |
 | "computer, normal voice" | Quiet voice off. |
@@ -264,7 +265,9 @@ Highlight some text, in any app, and have it read to you, word for word, in Gemi
 voice. Talk over it, or say "computer, quiet", to stop it, and ask about what you
 heard as usual.
 
-- **Once:** highlight, then say "computer, read".
+- **Just say it:** highlight, then say "read this" to hear it word for word, or
+  "explain this" to be told what it means. No "computer" needed.
+- **Once, as a command:** "computer, read" or "computer, explain".
 - **From the right-click menu:** highlight, right-click, and choose **Read Aloud with
   Pair** (it may be under **Services**). This works in browsers too, with no screen
   sharing. `bin/pair` adds the menu item the first time it starts; it is a Quick Action
