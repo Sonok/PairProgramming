@@ -8,7 +8,7 @@ import path from 'node:path';
 const MODEL = path.join(import.meta.dirname, '..', 'models', 'denoise.onnx');
 const RATE = 16000;
 const LEVEL = 0.1; // the cleaned voice is turned up to about this (a normal voice is 0.05 to 0.2)
-const MOST = 30; // but never by more than this many times
+const MOST = 10; // but never by more than this many times: past that it is the leftover noise being turned up
 const FLOOR = 0.003; // what is left under this is the noise that got through, and says nothing about your voice
 const UNKNOWN = 4; // how much it is turned up before your voice has been heard
 
