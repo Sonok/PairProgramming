@@ -29,6 +29,7 @@ when one is heard.
 | "computer, quiet" (or "hush") | Cuts off what Gemini is saying right now. Nothing else changes. |
 | "computer, noise mode" (or "push to talk") | Noise mode on: you are heard only while the button at the bottom of the screen is switched on. For noisy places. |
 | "computer, hands free" | Noise mode off: the mic is open again. |
+| "computer, train mode" | A low voice in a loud place: noise mode and quiet voice together, with the noise taken out. Say it again to stop. |
 | "computer, read" | Reads out the text you have highlighted. See "Reading aloud". |
 | "computer, reading mode" | Reads whatever you highlight from now on. Say it again to stop. |
 | "computer, whisper" (or "soft", "low") | Quiet voice on: you can talk low and Gemini answers quietly. |
@@ -294,6 +295,25 @@ when you drop your voice it stops hearing you. Quiet voice is for that.
 - It is meant for quiet places. Somewhere noisy it will let the room in.
 - "Computer, quiet" is a different thing: it cuts off what Gemini is saying.
 
+### Train mode: a low voice in a loud place
+
+On a train you have to keep your voice down while the room is loud. Your voice is then
+quieter than the noise, and nothing that goes by loudness can find it. Train mode does
+not try to.
+
+- Say "computer, train mode", or click **Train mode**. It is noise mode and quiet voice
+  switched on together; say or click it again to switch both off.
+- Click the talk button at the bottom of the screen (or hold the right Option key),
+  say it low, and click again. While the button is on, everything the mic hears goes
+  through, however faint. While it is off, Gemini hears silence.
+- What the mic heard is cleaned before Gemini gets it: a small model on this computer
+  (`models/denoise.onnx`, half a megabyte, downloaded once by `bin/pair`) takes the
+  noise out and leaves the speech, and what is left is turned up to a normal speaking
+  level. The browser's own noise removal is off, because it removes faint speech too.
+- It cannot take out other people talking nearby; to the model that is speech. It
+  does best against engines, wheels, wind, and hum.
+- A mic close to your mouth (earbuds, a headset) still helps more than anything here.
+
 ### Only my voice
 
 Noise mode keeps other people out by having you switch the mic on and off. Voice
@@ -452,6 +472,7 @@ for it, including what it sees on your screen.
 | `server/claude.ts` | Runs tasks in Claude Code through the Agent SDK. Defines the two workers and what each is allowed to do. |
 | `server/commands.ts` | The "computer" commands: the words that can follow "computer" and what each means. |
 | `server/typing.ts` | Sends keystrokes to the frontmost app: typing, backspace, and Return. |
+| `server/denoise.ts` | Train mode: takes the noise out of the mic and turns a low voice up. |
 | `server/voice.ts` | Voice recognition: learns your voice and passes on only speech that sounds like it. |
 | `native/keys.swift` | The small native program that presses the keys and shows the noise mode bar and watches the right Option key. `bin/pair` compiles it the first time; without it typing mode falls back to `osascript`, which is slower. |
 | `server/dictation.ts` | Typing mode: types your words as they arrive and handles "send it", "scratch that", and "clean it up". |

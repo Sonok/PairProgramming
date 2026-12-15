@@ -10,6 +10,7 @@ DIR=${0:A:h:h} # the project folder, wherever this is called from
 PORT=${PORT:-3210}
 URL="http://localhost:$PORT"
 LOG="$DIR/.server.log"
+DENOISE_MODEL=https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models/gtcrn_simple.onnx
 VOICE_MODEL=https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34.onnx
 
 # Prints the server's process id, but only if the thing on the port is this project.
@@ -46,6 +47,10 @@ start() {
     echo "Downloading the voice recognition model..."
     mkdir -p models
     curl -fsSL -o models/speaker.onnx.part "$VOICE_MODEL" && mv models/speaker.onnx.part models/speaker.onnx || echo "Could not download it. Voice recognition will be off."
+  fi
+  # So is the model that takes noise out of the mic for train mode (0.5 MB).
+  if [[ ! -s models/denoise.onnx ]]; then
+    curl -fsSL -o models/denoise.onnx.part "$DENOISE_MODEL" && mv models/denoise.onnx.part models/denoise.onnx || echo "Could not download the noise removal model. Train mode will send the mic as it is."
   fi
   PORT=$PORT nohup node_modules/.bin/tsx server/index.ts >"$LOG" 2>&1 &!
   for i in {1..40}; do

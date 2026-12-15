@@ -10,6 +10,7 @@ import { browserConfig, ClaudeWorker, typistConfig, writerConfig, type ClaudeEve
 import { COMMAND, findCommand, languageNamed, type Command, type Language, type Mode } from './commands.ts';
 import { Dictation } from './dictation.ts';
 import { flash, onHold, selection, showBar } from './typing.ts';
+import { Cleaner, cleanerAvailable } from './denoise.ts';
 import { Enrolment, VoiceMatcher, voiceAvailable, voiceprint } from './voice.ts';
 import { forget, memoryFile, readMemory, remember } from './memory.ts';
 import { GeminiLive, model } from './gemini.ts';
@@ -70,14 +71,26 @@ wss.on('connection', (ws: WebSocket) => {
   let holdToTalk = false;
   let holding = false; // true while the button is on or the key is held
   const stopHold = onHold((on) => {
+    if (on && !holding) cleaner.reset();
     holding = on;
     if (holdToTalk) send({ type: 'talk', holdToTalk, holding });
   });
-  const setHoldToTalk = (on: boolean) => {
+  const setHoldToTalk = (on: boolean, say = true) => {
     holdToTalk = on && !!stopHold;
     if (stopHold) showBar(holdToTalk);
     send({ type: 'talk', holdToTalk, holding, unavailable: on && !stopHold });
-    if (stopHold) announce(holdToTalk ? 'Noise mode on' : 'Hands free', true);
+    if (stopHold && say) announce(holdToTalk ? 'Noise mode on' : 'Hands free', true);
+  };
+  // Train mode is noise mode and quiet voice together: a low voice in a loud place.
+  // Nothing tries to tell your voice from the noise by how loud it is, since it is not
+  // louder. The talk button says when you are talking, everything the mic hears then
+  // is cleaned of noise and turned up (denoise.ts), and that is what Gemini gets.
+  const cleaner = new Cleaner();
+  const setTrain = (on: boolean) => {
+    setHoldToTalk(on, false);
+    setSoft(on, false);
+    if (on && !holdToTalk) return announce('Train mode needs the typing helper', true);
+    announce(on ? 'Train mode on. Click to talk.' : 'Train mode off', true);
   };
   // Reading aloud: the text you highlight, in any app, is read out by Gemini, word for
   // word. "Computer, read" does it once. In reading mode it happens each time you
@@ -128,11 +141,11 @@ wss.on('connection', (ws: WebSocket) => {
   // Quiet voice, for talking low. The page does the work (see gate.js): the mic asks for
   // less and is turned up, and Gemini's voice is turned down.
   let soft = false;
-  const setSoft = (on: boolean) => {
+  const setSoft = (on: boolean, say = true) => {
     soft = on;
     gemini?.setSensitive(on);
-    send({ type: 'soft', on });
-    announce(on ? 'Quiet voice on' : 'Normal voice', true);
+    send({ type: 'soft', on, clean: cleanerAvailable() });
+    if (say) announce(on ? 'Quiet voice on' : 'Normal voice', true);
     gemini?.tell(`(Note from the app: ${on ? 'the developer is now talking quietly, somewhere quiet. Keep your answers extra short.' : 'the developer is talking at a normal level again.'} Say nothing about this.)`);
   };
   // Voice recognition: with "only your voice" on, speech that does not sound like the
@@ -352,6 +365,11 @@ wss.on('connection', (ws: WebSocket) => {
       if (wasTyping) dictation.take(COMMAND);
       return;
     }
+    if (command === 'train') {
+      if (wasTyping) dictation.take(COMMAND);
+      setTrain(!(holdToTalk && soft));
+      return;
+    }
     if (command === 'read' || command === 'reader') {
       if (wasTyping) dictation.take(COMMAND);
       if (command === 'read') void readSelection();
@@ -411,8 +429,11 @@ wss.on('connection', (ws: WebSocket) => {
         const pcm = data.subarray(1);
         if (enrolment) learnFrom(pcm);
         if (enrolment || (holdToTalk && !holding)) gemini?.sendAudio(Buffer.alloc(pcm.length));
-        else if (matcher) for (const heard of matcher.feed(pcm)) gemini?.sendAudio(heard);
-        else gemini?.sendAudio(pcm);
+        else {
+          const mine = holdToTalk && soft ? cleaner.clean(pcm) : pcm; // train mode
+          if (matcher) for (const heard of matcher.feed(mine)) gemini?.sendAudio(heard);
+          else gemini?.sendAudio(mine);
+        }
       }
       else if (data[0] === TAG_VIDEO && !muted) {
         gemini?.sendVideo(data.subarray(1));
@@ -439,6 +460,7 @@ wss.on('connection', (ws: WebSocket) => {
     if (msg.type === 'learn') return learnVoice();
     if (msg.type === 'soft') return setSoft(!!msg.on);
     if (msg.type === 'reader') return setReader(!!msg.on);
+    if (msg.type === 'train') return setTrain(!!msg.on);
     if (msg.type === 'screen') {
       if (!msg.on) lastFrame = undefined;
       return;

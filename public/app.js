@@ -44,6 +44,7 @@ let micOff = false; // muted with the button: the mic is not sent at all
 let soft = false; // quiet voice: you are talking low, so less is asked of the mic and Gemini speaks quietly
 const SOFT_LEVEL = 0.1; // a low voice is turned up to about this level before it is sent (a normal voice is 0.05 to 0.2)
 const SOFT_MOST = 40; // but never by more than this many times
+let canClean = false; // the server can take noise out of the mic itself
 let softLevel = 0; // how loud your low voice has been lately
 const SOFT_PLAYBACK = 0.3; // and how much Gemini's voice is turned down
 // Turns a chunk of low speech up. How far depends on how low you have been talking, and
@@ -65,16 +66,26 @@ function louder(chunk) {
 // as yours, and voiceIsolation is used where the browser has it. For quiet voice it is the
 // other way round: noise removal takes a faint voice or a whisper for noise and removes
 // it, so that is off, and the browser's own gain is on.
+//
+// Train mode (quiet voice and noise mode together) wants the mic untouched: the server
+// takes the noise out itself, with a model that keeps a faint voice, and the browser
+// doing it first only removes what that model needs.
+const MICS = {
+  normal: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: false, voiceIsolation: true },
+  soft: { channelCount: 1, echoCancellation: true, noiseSuppression: false, autoGainControl: true, voiceIsolation: false },
+  train: { channelCount: 1, echoCancellation: true, noiseSuppression: false, autoGainControl: false, voiceIsolation: false },
+};
+const train = () => soft && holdToTalk;
+const micWanted = () => (train() ? (canClean ? 'train' : 'normal') : soft ? 'soft' : 'normal');
+let micOpened = 'normal';
 function openMic() {
-  const audio = soft
-    ? { channelCount: 1, echoCancellation: true, noiseSuppression: false, autoGainControl: true, voiceIsolation: false }
-    : { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: false, voiceIsolation: true };
-  return navigator.mediaDevices.getUserMedia({ audio });
+  micOpened = micWanted();
+  return navigator.mediaDevices.getUserMedia({ audio: MICS[micOpened] });
 }
 
 // Quiet voice was switched: the mic is opened again with the other settings.
 async function reopenMic() {
-  if (!micSource) return;
+  if (!micSource || micWanted() === micOpened) return;
   const next = await openMic();
   if (!running) return next.getTracks().forEach((t) => t.stop());
   micSource.disconnect();
@@ -96,6 +107,7 @@ $('hold').onclick = () => {
 $('voice').onclick = () => ws?.send(JSON.stringify({ type: 'voice', on: !voiceOnly }));
 let reader = false; // whatever you highlight is read aloud
 $('reader').onclick = () => ws?.send(JSON.stringify({ type: 'reader', on: !reader }));
+$('train').onclick = () => ws?.send(JSON.stringify({ type: 'train', on: !train() }));
 $('soft').onclick = () => ws?.send(JSON.stringify({ type: 'soft', on: !soft }));
 $('learn').onclick = () => ws?.send(JSON.stringify({ type: 'learn' }));
 $('mute').onclick = () => {
@@ -118,7 +130,7 @@ async function start() {
   $('share').disabled = false;
   $('mute').disabled = false;
   $('hold').disabled = false;
-  $('voice').disabled = $('learn').disabled = $('soft').disabled = $('reader').disabled = false;
+  $('voice').disabled = $('learn').disabled = $('soft').disabled = $('reader').disabled = $('train').disabled = false;
 
   // Playback runs at 24 kHz, the rate of Gemini's audio.
   playCtx = new AudioContext({ sampleRate: 24000 });
@@ -140,8 +152,10 @@ async function start() {
   const capture = new AudioWorkletNode(captureCtx, 'pcm-capture');
   capture.port.onmessage = (e) => {
     showLevel(new Int16Array(e.data));
-    for (const chunk of gate(new Int16Array(e.data), holdToTalk, !holdToTalk || holding, soft)) {
-      if (!micOff) sendBinary(TAG_AUDIO, performance.now() < deafUntil ? new ArrayBuffer(chunk.byteLength) : (soft ? louder(chunk) : chunk).buffer);
+    // In train mode nothing is filtered here: the talk button says when you are talking,
+    // and the server cleans up what the mic heard.
+    for (const chunk of train() ? [new Int16Array(e.data)] : gate(new Int16Array(e.data), holdToTalk, !holdToTalk || holding, soft)) {
+      if (!micOff) sendBinary(TAG_AUDIO, performance.now() < deafUntil ? new ArrayBuffer(chunk.byteLength) : (soft && !train() ? louder(chunk) : chunk).buffer);
     }
     // Screen sending is driven from here, not a timer: browsers slow timers down
     // in background tabs, and this page is usually in the background.
@@ -160,7 +174,7 @@ function stop() {
   $('share').disabled = true;
   $('mute').disabled = true;
   $('hold').disabled = true;
-  $('voice').disabled = $('learn').disabled = $('soft').disabled = $('reader').disabled = true;
+  $('voice').disabled = $('learn').disabled = $('soft').disabled = $('reader').disabled = $('train').disabled = true;
   showSoft(false);
   showReader(false);
   showVoice({});
@@ -408,6 +422,7 @@ function onServerMessage(e) {
   } else if (msg.type === 'reader') {
     showReader(msg.on);
   } else if (msg.type === 'soft') {
+    canClean = !!msg.clean;
     showSoft(msg.on);
   } else if (msg.type === 'voice') {
     showVoice(msg);
@@ -422,6 +437,7 @@ function onServerMessage(e) {
     if (msg.holdToTalk !== holdToTalk) tones([msg.holdToTalk ? 780 : 520]);
     holdToTalk = msg.holdToTalk;
     holding = !!msg.holding;
+    showTrain();
     $('hold').textContent = holdToTalk ? (msg.holding ? 'Noise mode: listening…' : 'Noise mode: not listening') : 'Noise mode: off';
     $('hold').className = holdToTalk && msg.holding ? '' : 'secondary';
     if (msg.unavailable) showDetail('Noise mode needs the typing helper. Run bin/pair restart to build it.');
@@ -477,11 +493,15 @@ function showReader(on) {
   $('reader').className = on ? '' : 'secondary';
 }
 
+function showTrain() {
+  $('train').textContent = `Train mode: ${train() ? 'on' : 'off'}`;
+  $('train').className = train() ? '' : 'secondary';
+  reopenMic().catch(fail);
+}
+
 function showSoft(on) {
-  if (on !== soft) {
-    soft = on;
-    reopenMic().catch(fail);
-  }
+  soft = on;
+  showTrain();
   loudness?.gain.setTargetAtTime(soft ? SOFT_PLAYBACK : 1, playCtx.currentTime, 0.05);
   $('soft').textContent = `Quiet voice: ${soft ? 'on' : 'off'}`;
   $('soft').className = soft ? '' : 'secondary';
