@@ -26,7 +26,7 @@ const STATUS_TEXT = {
 };
 
 const $ = (id) => document.getElementById(id);
-let ws, micStream, captureCtx, playCtx, playback;
+let ws, micStream, captureCtx, playCtx, playback, loudness;
 let running = false;
 let bubble = null; // transcript paragraph currently being filled
 let screenStream, screenVideo; // screenVideo is only used where frames can't be read directly
@@ -41,6 +41,10 @@ let stale = false; // the screen differs from what Gemini has
 let gate = createGate();
 let muted = false; // nothing is spoken, typed, or done while this is on
 let micOff = false; // muted with the button: the mic is not sent at all
+let soft = false; // quiet voice: you are talking low, so less is asked of the mic and Gemini speaks quietly
+const SOFT_MIC = 3; // how much a low voice is turned up before it is sent
+const SOFT_PLAYBACK = 0.3; // and how much Gemini's voice is turned down
+const louder = (s) => Math.max(-0x8000, Math.min(0x7fff, s * SOFT_MIC));
 let voiceOnly = false; // only speech that sounds like you is heard
 let holding = false; // in noise mode: you are being heard right now
 let holdToTalk = false; // noise mode: the mic is heard only while the bar's button is on, or the right Option key is held
@@ -50,6 +54,7 @@ $('hold').onclick = () => {
   ws?.send(JSON.stringify({ type: 'talk', holdToTalk: !holdToTalk }));
 };
 $('voice').onclick = () => ws?.send(JSON.stringify({ type: 'voice', on: !voiceOnly }));
+$('soft').onclick = () => ws?.send(JSON.stringify({ type: 'soft', on: !soft }));
 $('learn').onclick = () => ws?.send(JSON.stringify({ type: 'learn' }));
 $('mute').onclick = () => {
   // The button is the full mute: the mic stops leaving the browser. Saying "mute"
@@ -75,13 +80,15 @@ async function start() {
   $('share').disabled = false;
   $('mute').disabled = false;
   $('hold').disabled = false;
-  $('voice').disabled = $('learn').disabled = false;
+  $('voice').disabled = $('learn').disabled = $('soft').disabled = false;
 
   // Playback runs at 24 kHz, the rate of Gemini's audio.
   playCtx = new AudioContext({ sampleRate: 24000 });
   await playCtx.audioWorklet.addModule('worklets/playback.js');
   playback = new AudioWorkletNode(playCtx, 'pcm-playback');
-  playback.connect(playCtx.destination);
+  loudness = playCtx.createGain(); // Gemini's voice is turned down in quiet voice
+  loudness.gain.value = soft ? SOFT_PLAYBACK : 1;
+  playback.connect(loudness).connect(playCtx.destination);
 
   ws = new WebSocket(`ws://${location.host}/ws`);
   ws.binaryType = 'arraybuffer';
@@ -95,7 +102,9 @@ async function start() {
   const capture = new AudioWorkletNode(captureCtx, 'pcm-capture');
   capture.port.onmessage = (e) => {
     showLevel(new Int16Array(e.data));
-    for (const chunk of gate(new Int16Array(e.data), holdToTalk, !holdToTalk || holding)) if (!micOff) sendBinary(TAG_AUDIO, performance.now() < deafUntil ? new ArrayBuffer(chunk.byteLength) : chunk.buffer);
+    for (const chunk of gate(new Int16Array(e.data), holdToTalk, !holdToTalk || holding, soft)) {
+      if (!micOff) sendBinary(TAG_AUDIO, performance.now() < deafUntil ? new ArrayBuffer(chunk.byteLength) : (soft ? chunk.map(louder) : chunk).buffer);
+    }
     // Screen sending is driven from here, not a timer: browsers slow timers down
     // in background tabs, and this page is usually in the background.
     if (screenVideo?.videoWidth) lookAt(screenVideo, screenVideo.videoWidth, screenVideo.videoHeight);
@@ -111,7 +120,8 @@ function stop() {
   $('share').disabled = true;
   $('mute').disabled = true;
   $('hold').disabled = true;
-  $('voice').disabled = $('learn').disabled = true;
+  $('voice').disabled = $('learn').disabled = $('soft').disabled = true;
+  showSoft(false);
   showVoice({});
   holdToTalk = false;
   $('hold').textContent = 'Noise mode: off';
@@ -353,6 +363,8 @@ function onServerMessage(e) {
   } else if (msg.type === 'mode') {
     setMode(msg.mode);
     tones([msg.mode === 'typing' ? 990 : 520]); // one high note: typing has started; one middle note: another mode
+  } else if (msg.type === 'soft') {
+    showSoft(msg.on);
   } else if (msg.type === 'voice') {
     showVoice(msg);
   } else if (msg.type === 'voice-score') {
@@ -408,10 +420,18 @@ function acknowledge(text, aloud) {
   if (!aloud || !window.speechSynthesis) return;
   const say = new SpeechSynthesisUtterance(text);
   say.rate = 1.15;
+  say.volume = soft ? 0.4 : 1;
   say.onstart = () => (deafUntil = performance.now() + 4000);
   say.onend = say.onerror = () => (deafUntil = performance.now() + 250);
   speechSynthesis.cancel(); // only the latest command is worth hearing
   speechSynthesis.speak(say);
+}
+
+function showSoft(on) {
+  soft = on;
+  loudness?.gain.setTargetAtTime(soft ? SOFT_PLAYBACK : 1, playCtx.currentTime, 0.05);
+  $('soft').textContent = `Quiet voice: ${soft ? 'on' : 'off'}`;
+  $('soft').className = soft ? '' : 'secondary';
 }
 
 function showVoice({ available = true, learned = false, on = false, learning }) {

@@ -3,7 +3,7 @@
 // do not depend on Gemini noticing them.
 
 export type Mode = 'talk' | 'agent' | 'chrome' | 'typing';
-export type Command = Mode | 'apply' | 'stop' | 'quiet' | 'mute' | 'language' | 'push' | 'handsfree' | 'learn' | 'voice' | 'everyone';
+export type Command = Mode | 'apply' | 'stop' | 'quiet' | 'mute' | 'language' | 'push' | 'handsfree' | 'learn' | 'voice' | 'everyone' | 'soft' | 'normal';
 export interface Language {
   name: string;
   code: string; // BCP-47, as Gemini wants it
@@ -29,6 +29,11 @@ const WORDS: Record<string, Command> = {
   noisy: 'push',
   push: 'push', // "computer, push to talk"
   hands: 'handsfree', // "computer, hands free"
+  whisper: 'soft', // "computer, whisper": you are talking low
+  soft: 'soft',
+  softly: 'soft',
+  low: 'soft',
+  normal: 'normal', // "computer, normal voice"
   learn: 'learn', // "computer, learn my voice"
   voice: 'voice', // "computer, voice only": only your voice is heard
   everyone: 'everyone', // "computer, everyone": anyone is heard again

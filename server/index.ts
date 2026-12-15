@@ -79,6 +79,15 @@ wss.on('connection', (ws: WebSocket) => {
     send({ type: 'talk', holdToTalk, holding, unavailable: on && !stopHold });
     if (stopHold) announce(holdToTalk ? 'Noise mode on' : 'Hands free', true);
   };
+  // Quiet voice, for talking low. The page does the work (see gate.js): the mic asks for
+  // less and is turned up, and Gemini's voice is turned down.
+  let soft = false;
+  const setSoft = (on: boolean) => {
+    soft = on;
+    send({ type: 'soft', on });
+    announce(on ? 'Quiet voice on' : 'Normal voice', true);
+    gemini?.tell(`(Note from the app: ${on ? 'the developer is now talking quietly, somewhere quiet. Keep your answers extra short.' : 'the developer is talking at a normal level again.'} Say nothing about this.)`);
+  };
   // Voice recognition: with "only your voice" on, speech that does not sound like the
   // voice that was learned reaches Gemini as silence. See voice.ts.
   let matcher: VoiceMatcher | undefined; // set while only your voice is heard
@@ -296,6 +305,11 @@ wss.on('connection', (ws: WebSocket) => {
       if (wasTyping) dictation.take(COMMAND);
       return;
     }
+    if (command === 'soft' || command === 'normal') {
+      if (wasTyping) dictation.take(COMMAND);
+      setSoft(command === 'soft');
+      return;
+    }
     if (command === 'learn' || command === 'voice' || command === 'everyone') {
       if (wasTyping) dictation.take(COMMAND);
       if (command === 'learn') learnVoice();
@@ -361,6 +375,7 @@ wss.on('connection', (ws: WebSocket) => {
     if (msg.type === 'talk') return setHoldToTalk(!!msg.holdToTalk);
     if (msg.type === 'voice') return setVoiceOnly(!!msg.on);
     if (msg.type === 'learn') return learnVoice();
+    if (msg.type === 'soft') return setSoft(!!msg.on);
     if (msg.type === 'screen') {
       if (!msg.on) lastFrame = undefined;
       return;

@@ -29,6 +29,8 @@ when one is heard.
 | "computer, quiet" (or "hush") | Cuts off what Gemini is saying right now. Nothing else changes. |
 | "computer, noise mode" (or "push to talk") | Noise mode on: you are heard only while the button at the bottom of the screen is switched on. For noisy places. |
 | "computer, hands free" | Noise mode off: the mic is open again. |
+| "computer, whisper" (or "soft", "low") | Quiet voice on: you can talk low and Gemini answers quietly. |
+| "computer, normal voice" | Quiet voice off. |
 | "computer, learn my voice" | Learns your voice from the next twelve seconds of talking. See "Only my voice". |
 | "computer, voice only" | Only speech that sounds like you is heard. |
 | "computer, everyone" (or "anyone") | Anyone is heard again. |
@@ -252,6 +254,20 @@ of the time it hears silence, so nothing around you can start a turn or interrup
   around you do not set it. It still goes by loudness: someone as loud as you, right
   beside you, is heard while the button is on.
 - This uses the same typing helper and Accessibility permission as typing mode.
+
+### Quiet voice, for talking low
+
+The mic filter learns how loud you usually are and ignores anything much quieter, so
+when you drop your voice it stops hearing you. Quiet voice is for that.
+
+- Say "computer, whisper" (or "soft", "low"), or click **Quiet voice**. Say "computer,
+  normal voice", or click it again, to go back.
+- The filter asks for much less: a sound only has to be twice the level of the room,
+  however loud you usually are, and words that trail off are kept.
+- Your voice is turned up three times before Gemini gets it, and Gemini's own voice
+  is turned down to about a third.
+- It is meant for quiet places. Somewhere noisy it will let the room in.
+- "Computer, quiet" is a different thing: it cuts off what Gemini is saying.
 
 ### Only my voice
 
